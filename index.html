@@ -1,0 +1,1906 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Niwa</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 16 16%22%3E%3Ccircle cx=%228%22 cy=%228%22 r=%226%22 fill=%22none%22 stroke=%22%23262421%22 stroke-width=%221.6%22 stroke-dasharray=%2234 4%22/%3E%3C/svg%3E">
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Zen+Kaku+Gothic+New:wght@400;500;700&display=swap">
+<style>
+/* Layout: full-bleed 3D garden; a quiet note at top-left and a control row at the bottom.
+   One family (Zen Kaku Gothic New), hierarchy by weight first, a 1.25 type scale, left-aligned. */
+:root{
+  --washi:#ede7dc;
+  --sumi:#262421;
+  --ink2:#4b4740;
+  --moss:#4f5e36;
+  --body:15px;
+  --lead:18.75px;
+  --title:clamp(36px,6vw,47px);
+  --font:"Zen Kaku Gothic New","Hiragino Sans","Yu Gothic","Segoe UI",system-ui,sans-serif;
+  color-scheme:light;
+}
+html,body{height:100%;margin:0}
+body{background:var(--washi);color:var(--sumi);overflow:hidden;font-family:var(--font);font-size:var(--body);line-height:1.5}
+#stage{position:fixed;inset:0}
+#stage canvas{display:block;width:100%;height:100%;touch-action:none}
+.note{position:fixed;top:calc(14px + env(safe-area-inset-top,0px));left:max(14px,env(safe-area-inset-left,0px));padding:16px 20px 18px;
+  max-width:min(54ch,calc(100vw - 28px));pointer-events:none;background:rgba(237,231,220,.82);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
+h1{font-weight:700;font-size:var(--title);line-height:1.1;margin:0 0 6px;letter-spacing:.01em}
+.lead{font-weight:500;font-size:var(--lead);line-height:1.4;margin:0 0 10px}
+.how{font-weight:400;margin:0;color:var(--ink2)}
+.bar{position:fixed;left:0;right:0;bottom:0;padding:0 max(18px,env(safe-area-inset-right,0px)) calc(18px + env(safe-area-inset-bottom,0px)) max(18px,env(safe-area-inset-left,0px));
+  display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;pointer-events:none;padding-top:26px;background:linear-gradient(to top,rgba(237,231,220,.86),rgba(237,231,220,.6) 60%,rgba(237,231,220,0))}
+button{pointer-events:auto;font:500 var(--body)/1 var(--font);color:var(--washi);background:var(--sumi);border:0;border-radius:3px;padding:12px 18px;cursor:pointer;text-shadow:none}
+button.quiet{background:rgba(237,231,220,.6);color:var(--sumi);box-shadow:inset 0 0 0 1px rgba(38,36,33,.55)}
+button:disabled{opacity:.5;cursor:default}
+button:focus-visible{outline:2px solid var(--moss);outline-offset:3px}
+.status{color:var(--ink2);max-width:52ch;min-width:0}
+/* no lone last words: the browser re-balances the final lines of each paragraph */
+.note p,.status{text-wrap:pretty}.note .lead{text-wrap:balance}
+.raked{white-space:nowrap;font-variant-numeric:tabular-nums}
+.raked b{font-weight:700;color:var(--moss)}
+@media (max-width:560px){:root{--body:14px;--lead:16.5px}.how{display:none}}
+</style>
+</head>
+<body>
+<div id="stage"></div>
+<div class="note">
+  <h1>Niwa</h1>
+  <p class="lead">A raked gravel garden, a koi pond and a small tea house at the close of an autumn day.</p>
+  <p class="how">On a screen, drag to look and walk with W A S D. Drag across the gravel to rake it, and click anything to touch it. On a Quest, press Enter VR: your left hand moves you, your right hand rakes, touches and pours.</p>
+</div>
+<div class="bar">
+  <button id="vr" type="button" disabled>Checking VR…</button>
+  <button id="snd" type="button" class="quiet">Sound on</button>
+  <span class="status" id="status">Laying out the garden…</span>
+  <span class="raked">Gravel raked <b id="raked">0%</b></span>
+</div>
+
+<script>
+// an old headset browser without import maps can't run the garden; say so instead of leaving a blank page
+if(!(window.HTMLScriptElement&&HTMLScriptElement.supports&&HTMLScriptElement.supports('importmap'))){var st=document.getElementById('status');if(st)st.textContent='This browser looks too old for Niwa. Update the Browser app on your headset, then reload.'}
+</script>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/","satie-runtime":"./vendor/satie-runtime/lib/index.js","satie-runtime/three":"./vendor/satie-runtime/three.js","satie-runtime/badge":"./vendor/satie-runtime/lib/badge/index.js","satie-runtime/devtools":"./vendor/satie-runtime/lib/devtools/index.js","satie-runtime/":"./vendor/satie-runtime/"}}</script>
+<script type="module">
+import * as THREE from 'three';
+import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
+import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
+
+const $=id=>document.getElementById(id);
+let SA=null,SAstarted=false,credit=null;   // the Satie sound scene, once its files have loaded
+let satieMods=null,satieLoading=false;
+function startSatie(){if(SA){if(!SAstarted){SAstarted=true;SA.start().catch(e=>console.warn('Satie start',e))}return}if(satieMods&&!satieLoading){satieLoading=true;loadSatieScene()}}
+const vrBtn=$('vr'),sndBtn=$('snd'),statusEl=$('status'),rakedEl=$('raked');
+const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
+const rand=(a,b)=>a+Math.random()*(b-a),lerp=(a,b,t)=>a+(b-a)*t,clamp=THREE.MathUtils.clamp;
+const smooth=(a,b,v)=>{const t=clamp((v-a)/(b-a),0,1);return t*t*(3-2*t)};
+// the garden is laid out the same way on every visit
+let seedN=7;const srand=()=>{seedN=(seedN*16807)%2147483647;return (seedN-1)/2147483646};const sr=(a,b)=>a+srand()*(b-a);
+function hash2(x,z){const s=Math.sin(x*127.1+z*311.7)*43758.5453;return s-Math.floor(s)}
+function vnoise(x,z){const xi=Math.floor(x),zi=Math.floor(z),xf=x-xi,zf=z-zi,u=xf*xf*(3-2*xf),v=zf*zf*(3-2*zf);
+  return lerp(lerp(hash2(xi,zi),hash2(xi+1,zi),u),lerp(hash2(xi,zi+1),hash2(xi+1,zi+1),u),v)}
+const fbm=(x,z)=>vnoise(x,z)*.55+vnoise(x*2.1+5.2,z*2.1+1.3)*.3+vnoise(x*4.3+9.1,z*4.3+3.7)*.15;
+
+/* ---------- which headset: a starting point for how hard to push ----------
+   The Quest Browser names the model only loosely (a Quest 3S says "Quest 3"), and Meta asks sites not to
+   gate features on that name. So it only picks the starting settings: hands and frame rates are checked
+   when the session starts, and the frame-time governor corrects a wrong guess either way.
+   ?tier=q1|q2|pro|q3 forces a profile, to try one headset's settings on another. */
+const QS=new URLSearchParams(location.search);
+const DEVICES={
+  //        frame rate  render scale  foveation  shadow map  soft shadows  start rung  hand glow  HRTF audio  reverb length  hint size
+  q1:{label:'Meta Quest',hz:72,fb:.8,fov:1,shadow:1024,soft:false,rung:1,handLights:false,hrtf:false,verb:1.6,text:1.15},
+  q2:{label:'Meta Quest 2',hz:72,fb:.9,fov:1,shadow:1024,soft:true,rung:0,handLights:false,hrtf:true,verb:3.2,text:1.08},
+  pro:{label:'Meta Quest Pro',hz:90,fb:1,fov:.8,shadow:1536,soft:true,rung:0,handLights:true,hrtf:true,verb:3.2,text:1},
+  q3:{label:'Meta Quest 3 or 3S',hz:90,fb:1,fov:.7,shadow:1536,soft:true,rung:0,handLights:true,hrtf:true,verb:3.2,text:1},
+  other:{label:'',hz:90,fb:1,fov:.7,shadow:1536,soft:true,rung:0,handLights:true,hrtf:true,verb:3.2,text:1}};
+const UA=navigator.userAgent;
+const DEV_ID=QS.get('tier')in DEVICES?QS.get('tier'):/Quest Pro/.test(UA)?'pro':/Quest 3/.test(UA)?'q3':/Quest 2/.test(UA)?'q2':/\bQuest\b/.test(UA)?'q1':'other';
+const DEV={id:DEV_ID,...DEVICES[DEV_ID]};
+
+/* ---------- renderer / scene ---------- */
+const renderer=new THREE.WebGLRenderer({antialias:true});
+renderer.setPixelRatio(Math.min(devicePixelRatio,1.5));
+renderer.setSize(innerWidth,innerHeight);
+renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1;
+renderer.shadowMap.enabled=true;renderer.shadowMap.type=DEV.soft?THREE.PCFSoftShadowMap:THREE.PCFShadowMap;renderer.shadowMap.autoUpdate=false;renderer.shadowMap.needsUpdate=true;
+renderer.xr.enabled=true;renderer.xr.setReferenceSpaceType('local-floor');renderer.xr.setFoveation(DEV.fov);renderer.xr.setFramebufferScaleFactor(DEV.fb);
+$('stage').appendChild(renderer.domElement);
+
+const FOG_DAY=new THREE.Color('#d8d3c5'),FOG_DUSK=new THREE.Color('#a98f8c'),FOG_NIGHT=new THREE.Color('#1b2030');
+const scene=new THREE.Scene();scene.fog=new THREE.FogExp2(FOG_DAY.clone(),.03);
+const camera=new THREE.PerspectiveCamera(62,innerWidth/innerHeight,.02,220);
+camera.position.set(1.4,1.75,3.4);
+const controls=new OrbitControls(camera,renderer.domElement);
+controls.target.set(-1.2,.7,-4.2);controls.enableDamping=true;controls.maxPolarAngle=1.52;controls.minDistance=.4;controls.maxDistance=14;controls.enablePan=false;controls.update();
+const uTime={value:0};
+
+function softTex(core=0){
+  const c=document.createElement('canvas');c.width=c.height=128;const x=c.getContext('2d');
+  const g=x.createRadialGradient(64,64,0,64,64,64);
+  g.addColorStop(0,'rgba(255,255,255,1)');g.addColorStop(core||.2,'rgba(255,255,255,'+(core?1:.6)+')');g.addColorStop(1,'rgba(255,255,255,0)');
+  x.fillStyle=g;x.fillRect(0,0,128,128);const t=new THREE.CanvasTexture(c);t.colorSpace=THREE.SRGBColorSpace;return t;
+}
+const SOFT=softTex();
+function canvasTex(w,h,draw,srgb=true){const c=document.createElement('canvas');c.width=w;c.height=h;draw(c.getContext('2d'),w,h);const t=new THREE.CanvasTexture(c);if(srgb)t.colorSpace=THREE.SRGBColorSpace;t.anisotropy=4;return t}
+
+// late autumn afternoon sky; it warms at dusk and deepens to night as the garden is tended
+const SUN_DIR=new THREE.Vector3(-.78,.42,-.46).normalize();
+const skyMesh=new THREE.Mesh(new THREE.SphereGeometry(150,32,16),new THREE.ShaderMaterial({side:THREE.BackSide,fog:false,depthWrite:false,
+  uniforms:{sun:{value:SUN_DIR},fogc:{value:scene.fog.color},uDusk:{value:0},uNight:{value:0}},
+  vertexShader:`varying vec3 vD;void main(){vD=normalize(position);gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
+  fragmentShader:`varying vec3 vD;uniform vec3 sun;uniform vec3 fogc;uniform float uDusk;uniform float uNight;
+    void main(){float y=vD.y;
+      vec3 top=vec3(.50,.61,.73),hor=vec3(.91,.88,.81);
+      vec3 c=mix(hor,top,smoothstep(0.,.6,y));
+      vec3 dk=mix(vec3(1.,.63,.42),mix(vec3(.58,.40,.46),vec3(.16,.17,.33),smoothstep(.12,.75,y)),smoothstep(0.,.3,y));
+      c=mix(c,dk,uDusk);
+      vec3 nt=mix(vec3(.11,.11,.17),vec3(.02,.03,.08),smoothstep(0.,.5,y));
+      c=mix(c,nt,uNight);
+      c=mix(fogc,c,smoothstep(-.04,.1,y));
+      float m=max(dot(vD,sun),0.);c+=vec3(1.,.93,.82)*(pow(m,500.)*3.+pow(m,12.)*.25)*(1.-uNight);
+      gl_FragColor=vec4(c,1.);}`}));
+scene.add(skyMesh);
+let envRT=null,envDusk=-1;
+const pmrem=new THREE.PMREMGenerator(renderer);
+function refreshEnv(d){const es=new THREE.Scene();es.add(skyMesh.clone());const rt=pmrem.fromScene(es,.04);scene.environment=rt.texture;if(envRT)envRT.dispose();envRT=rt;envDusk=d}
+refreshEnv(0);
+
+// stars for the night, faint and slow
+const stars=(()=>{const n=500,p=new Float32Array(n*3);for(let i=0;i<n;i++){const a=rand(0,6.283),y=rand(.12,1),r=Math.sqrt(1-y*y);p.set([Math.cos(a)*r*140,y*140,Math.sin(a)*r*140],i*3)}
+  const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.BufferAttribute(p,3));
+  const m=new THREE.Points(g,new THREE.PointsMaterial({color:0xdfe6ff,size:.9,sizeAttenuation:true,map:SOFT,transparent:true,opacity:0,depthWrite:false,fog:false}));
+  m.frustumCulled=false;scene.add(m);return m})();
+
+const CLOUD_TEX=canvasTex(256,128,(x,w,h)=>{for(let i=0;i<22;i++){const cx=rand(40,216),cy=rand(52,88)-Math.abs(cx-128)*.12,r=rand(18,42),g=x.createRadialGradient(cx,cy,0,cx,cy,r);
+  g.addColorStop(0,'rgba(255,255,255,.55)');g.addColorStop(1,'rgba(255,255,255,0)');x.fillStyle=g;x.fillRect(0,0,w,h)}});
+const clouds=[];for(let k=0;k<8;k++){const s=new THREE.Sprite(new THREE.SpriteMaterial({map:CLOUD_TEX,transparent:true,depthWrite:false,fog:false,opacity:.8}));
+  const a=rand(-2.6,-.5)+(k%2?Math.PI:0)*.35,r=rand(70,110);s.position.set(Math.cos(a)*r,rand(26,44),Math.sin(a)*r);s.scale.set(rand(36,58),rand(11,17),1);s.renderOrder=-1;scene.add(s);clouds.push(s)}
+const hemi=new THREE.HemisphereLight(0xe6ece4,0x5a4f3e,.45);scene.add(hemi);
+const sun=new THREE.DirectionalLight(0xffe7cc,1.8);scene.add(sun);
+const rim=new THREE.DirectionalLight(0xd6e2ff,.25);rim.position.set(6,3,8);scene.add(rim);
+// a faint warm glow from each hand; Quest and Quest 2 skip it, since every light costs on every lit pixel
+const handLights=[0,1].map(()=>{if(!DEV.handLights)return new THREE.Object3D();const l=new THREE.PointLight(0xffd6b0,0,1.3,1.4);scene.add(l);return l});
+
+/* ---------- materials and small builders ---------- */
+const MAT=(color,rough=.85,metal=0,extra={})=>new THREE.MeshStandardMaterial({color,roughness:rough,metalness:metal,...extra});
+const M={
+  woodDark:MAT(0x3f3127,.78),     // weathered timber, posts and beams
+  woodMid:MAT(0x7a5c42,.7),
+  woodLight:MAT(0xc4a57e,.62),    // hinoki: engawa boards, frames
+  plaster:MAT(0xe4ddcd,.95),
+  stone:MAT(0x8b8882,.95),
+  stoneDark:MAT(0x5f5d58,.95),
+  granite:MAT(0xa29e95,.9),
+  bamboo:MAT(0x9a9a58,.55),
+  bambooDry:MAT(0xbfae7c,.6),
+  bronze:MAT(0x4a5849,.45,.65),
+  iron:MAT(0x2a2826,.55,.5),
+  rope:MAT(0x9b8a6a,.95),
+  moss:MAT(0x51632f,1),
+  bark:MAT(0x4a4038,.95),
+  indigo:MAT(0x2c3a52,.9),
+  lacquer:MAT(0x2a1d17,.35),
+};
+function bx(w,h,d,x,y,z,mat,parent=scene,cast=true){const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),mat);m.position.set(x,y,z);m.castShadow=cast;m.receiveShadow=true;parent.add(m);return m}
+function cyl(rt,rb,h,x,y,z,mat,seg=16,parent=scene,cast=true){const m=new THREE.Mesh(new THREE.CylinderGeometry(rt,rb,h,seg),mat);m.position.set(x,y,z);m.castShadow=cast;m.receiveShadow=true;parent.add(m);return m}
+function ball(r,x,y,z,mat,parent=scene,sx=1,sy=1,sz=1){const m=new THREE.Mesh(new THREE.SphereGeometry(r,18,12),mat);m.position.set(x,y,z);m.scale.set(sx,sy,sz);m.castShadow=true;parent.add(m);return m}
+// merge a parent's child meshes that share a material into one mesh: one draw call instead of many
+function mergeChildren(parent,mat){const parts=parent.children.filter(o=>o.isMesh&&o.material===mat&&!o.children.length);if(parts.length<2)return null;
+  const geos=parts.map(o=>{o.updateMatrix();let g=o.geometry.clone().applyMatrix4(o.matrix);if(g.index)g=g.toNonIndexed();for(const k of Object.keys(g.attributes))if(!['position','normal','uv'].includes(k))g.deleteAttribute(k);return g});
+  const m=new THREE.Mesh(mergeGeometries(geos),mat);m.castShadow=parts.some(o=>o.castShadow);m.receiveShadow=parts.some(o=>o.receiveShadow);for(const o of parts)parent.remove(o);parent.add(m);return m}
+function group(x,y,z,ry=0,parent=scene){const g=new THREE.Group();g.position.set(x,y,z);g.rotation.y=ry;parent.add(g);return g}
+const IM=(geo,mat,n)=>{const m=new THREE.InstancedMesh(geo,mat,n);m.frustumCulled=false;return m};
+// static pieces are baked into a few merged meshes, one per material, so the headset draws them in few calls
+class Baker{
+  constructor(){this.parts=new Map()}
+  add(geo,mat,pos,rot=null,scl=null){const g=geo.index?geo.toNonIndexed():geo.clone();
+    const m=new THREE.Matrix4().compose(pos,rot?new THREE.Quaternion().setFromEuler(rot instanceof THREE.Euler?rot:new THREE.Euler(...rot)):new THREE.Quaternion(),scl||new THREE.Vector3(1,1,1));
+    g.applyMatrix4(m);for(const k of Object.keys(g.attributes))if(!['position','normal','uv'].includes(k))g.deleteAttribute(k);
+    if(!g.attributes.uv)g.setAttribute('uv',new THREE.BufferAttribute(new Float32Array(g.attributes.position.count*2),2));
+    if(!this.parts.has(mat))this.parts.set(mat,[]);this.parts.get(mat).push(g)}
+  addMesh(mesh){mesh.updateMatrixWorld(true);const g=(mesh.geometry.index?mesh.geometry.toNonIndexed():mesh.geometry.clone()).applyMatrix4(mesh.matrixWorld);
+    for(const k of Object.keys(g.attributes))if(!['position','normal','uv'].includes(k))g.deleteAttribute(k);
+    if(!g.attributes.uv)g.setAttribute('uv',new THREE.BufferAttribute(new Float32Array(g.attributes.position.count*2),2));
+    if(!this.parts.has(mesh.material))this.parts.set(mesh.material,[]);this.parts.get(mesh.material).push(g)}
+  bake(parent=scene,cast=true){const out=[];for(const [mat,list] of this.parts){const g=mergeGeometries(list,false);if(!g)continue;const m=new THREE.Mesh(g,mat);m.castShadow=cast;m.receiveShadow=true;parent.add(m);out.push(m)}this.parts.clear();return out}
+}
+const V3=(x,y,z)=>new THREE.Vector3(x,y,z);
+
+// a hipped roof with gently lifted corners: height rises from every eave toward the ridge
+function roofGeo(W,D,pitch,curl,seg=16,ridge=null){
+  const g=new THREE.PlaneGeometry(W,D,seg,seg).rotateX(-Math.PI/2),p=g.attributes.position,top=ridge??Math.min(W,D)/2;
+  const hy=(x,z)=>{const ex=W/2-Math.abs(x),ez=D/2-Math.abs(z),e=Math.min(ex,ez);return Math.min(e,top)*pitch+curl*Math.exp(-(ex+ez)/(.22*Math.min(W,D)))+curl*.25*Math.exp(-e/(.06*Math.min(W,D)))};
+  for(let i=0;i<p.count;i++)p.setY(i,hy(p.getX(i),p.getZ(i)));
+  g.computeVertexNormals();
+  // the eave's edge: a fascia band of real thickness, so the roof never looks like paper
+  const th=clamp(.012*Math.min(W,D)+.035,.05,.13),pos=[],edge=[];
+  for(let k=0;k<=seg;k++)edge.push([-W/2+W*k/seg,D/2]);for(let k=1;k<=seg;k++)edge.push([W/2,D/2-D*k/seg]);for(let k=1;k<=seg;k++)edge.push([W/2-W*k/seg,-D/2]);for(let k=1;k<=seg;k++)edge.push([-W/2,-D/2+D*k/seg]);
+  for(let k=0;k<edge.length-1;k++){const [ax,az]=edge[k],[bx_,bz_]=edge[k+1],ay=hy(ax,az),by=hy(bx_,bz_);pos.push(ax,ay,az,ax,ay-th,az,bx_,by-th,bz_,ax,ay,az,bx_,by-th,bz_,bx_,by,bz_)}
+  const sk=new THREE.BufferGeometry();sk.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));sk.setAttribute('uv',new THREE.Float32BufferAttribute(new Float32Array(pos.length/3*2),2));sk.computeVertexNormals();
+  return mergeGeometries([g.toNonIndexed(),sk])}
+const TILE_TEX=canvasTex(256,256,(x,w,h)=>{x.fillStyle='#4a4d51';x.fillRect(0,0,w,h);
+  for(let i=0;i<16;i++){const gx=i*16;const gr=x.createLinearGradient(gx,0,gx+16,0);gr.addColorStop(0,'#2f3235');gr.addColorStop(.5,'#565a5e');gr.addColorStop(1,'#2f3235');x.fillStyle=gr;x.fillRect(gx,0,16,h)}
+  for(let j=0;j<8;j++){x.fillStyle='rgba(20,22,24,.35)';x.fillRect(0,j*32,w,2)}});
+TILE_TEX.wrapS=TILE_TEX.wrapT=THREE.RepeatWrapping;TILE_TEX.repeat.set(3,3);
+M.tile=MAT(0xffffff,.72,.05,{map:TILE_TEX,side:THREE.DoubleSide});
+const OUTDOOR_FROM=scene.children.length;   // everything added from here until the tea house is the garden outside
+
+/* ---------- the layout (metres; the visitor starts at the origin, looking toward -z and the pagoda) ---------- */
+const SITE={x:-.5,z:-2.2,r:10};                         // the walkable garden inside the bamboo fence
+const GRAVEL={x0:-6.4,x1:-.6,z0:-8.2,z1:-3.0};           // the raked gravel field (karesansui)
+const POND={x:4.3,z:-3.6,rx:2.5,rz:1.75},WATER_Y=-.1;
+const BRIDGE={x:3.85,z0:-5.7,z1:-1.5,hw:.34,y:.13};      // one long granite slab across the pond
+const TEA={x:-5.4,z:2.6,ry:2.84,floor:.42};              // the tea house; its open side (local +z) faces the garden and the pagoda
+const BELL={x:-7.3,z:-6.4,ry:.6};                        // the bell pavilion
+const PAGODA={x:1.0,z:-17.5};
+const TC=Math.cos(TEA.ry),TS=Math.sin(TEA.ry);
+const teaLocal=(x,z)=>{const dx=x-TEA.x,dz=z-TEA.z;return [dx*TC-dz*TS,dx*TS+dz*TC]};
+const BC=Math.cos(BELL.ry),BS=Math.sin(BELL.ry);
+const bellLocal=(x,z)=>{const dx=x-BELL.x,dz=z-BELL.z;return [dx*BC-dz*BS,dx*BS+dz*BC]};
+function pondQ(x,z){const dx=(x-POND.x)/POND.rx,dz=(z-POND.z)/POND.rz,a=Math.atan2(dz,dx),w=1+.12*Math.sin(3*a+.6)+.07*Math.sin(5*a-1.1);return (dx*dx+dz*dz)/(w*w)}
+const inPond=(x,z)=>pondQ(x,z)<1;
+const onBridge=(x,z)=>Math.abs(x-BRIDGE.x)<BRIDGE.hw&&z>BRIDGE.z0&&z<BRIDGE.z1;
+const inGravel=(x,z,m=0)=>x>GRAVEL.x0-m&&x<GRAVEL.x1+m&&z>GRAVEL.z0-m&&z<GRAVEL.z1+m;
+const inSite=(x,z)=>Math.hypot(x-SITE.x,z-SITE.z)<SITE.r;
+// the tea house floor (.42), its veranda (.40) and the stepping stone in front (.2), in local coordinates
+function teaPlatform(lx,lz){
+  if(Math.abs(lx)<1.5&&Math.abs(lz)<1.5)return TEA.floor;
+  if(Math.abs(lx)<1.78&&lz>=1.5&&lz<2.32)return .40;
+  if(Math.abs(lx)<.42&&lz>=2.32&&lz<2.8)return .2;
+  return null}
+const MOUNDS=[{x:1.5,z:-3.0,r:1.5,h:.2},{x:-8.1,z:.2,r:2.2,h:.32},{x:7.8,z:-.8,r:1.9,h:.28},{x:6.9,z:-7.6,r:1.6,h:.3},{x:-2.4,z:-10.3,r:2.2,h:.24},{x:2.8,z:3.3,r:1.6,h:.16}];
+function groundBase(x,z){
+  let h=(fbm(x*.35,z*.35)-.5)*.07;
+  for(const m of MOUNDS){const d2=((x-m.x)**2+(z-m.z)**2)/(m.r*m.r);if(d2<4)h+=m.h*Math.exp(-d2*2)}
+  const r=Math.hypot(x-SITE.x,z-SITE.z);if(r>SITE.r-1.4)h+=(r-(SITE.r-1.4))*.26;
+  if(inGravel(x,z,.35))h*=.15;
+  const q=pondQ(x,z);if(q<1.3)h=lerp(-.46*(1-Math.min(1,q))**.6,h,smooth(.62,1.3,q));
+  const [tl,tz]=teaLocal(x,z);if(Math.abs(tl)<2.2&&Math.abs(tz)<3)h*=.2;
+  const [bl,bz]=bellLocal(x,z);if(Math.abs(bl)<1.4&&Math.abs(bz)<1.4)h*=.2;
+  return h}
+// where feet and pointing rays meet: the water surface over the pond, floors and slabs where they stand
+function groundH(x,z){
+  if(onBridge(x,z))return BRIDGE.y;
+  const [tl,tz]=teaLocal(x,z),tp=teaPlatform(tl,tz);if(tp!==null)return tp;
+  const [bl,bz]=bellLocal(x,z);if(Math.abs(bl)<.95&&Math.abs(bz)<.95)return .12;
+  if(inPond(x,z))return WATER_Y;
+  if(inGravel(x,z))return .022;
+  return groundBase(x,z)}
+
+/* ---------- paths: stepping stones (tobi-ishi) linking the garden's places ---------- */
+const PATHS=[
+  [[.2,2.6],[-.8,1.7],[-2.2,1.2],[-3.3,1.5],[-4.1,1.9]],                     // the start to the tea house step
+  [[.2,1.5],[1.2,.5],[2.4,-.6],[3.5,-1.0],[3.85,-1.45]],                     // to the bridge
+  [[3.85,-5.75],[3.1,-6.7],[1.6,-7.6],[.2,-8.8],[-1.8,-9.2],[-3.8,-9.0],[-5.6,-8.4],[-6.6,-7.4]],  // around the back to the bell
+  [[-4.7,.9],[-6.0,-.4],[-7.1,-1.9],[-7.4,-3.6],[-7.3,-5.2]],                // the west edge, tea house to bell
+  [[2.4,-.6],[2.0,-2.1],[2.1,-3.6],[2.3,-5.0]]                               // along the pond's west bank to the big lantern
+];
+const STONES=[];
+for(const P of PATHS){for(let i=0;i<P.length-1;i++){const [ax,az]=P[i],[bx_,bz_]=P[i+1],L=Math.hypot(bx_-ax,bz_-az),n=Math.max(1,Math.round(L/.62));
+  for(let k=(i?1:0);k<=n;k++){const t=k/n,x=lerp(ax,bx_,t)+sr(-.08,.08),z=lerp(az,bz_,t)+sr(-.08,.08);
+    if(inPond(x,z)||onBridge(x,z)||inGravel(x,z,.15))continue;if(STONES.some(s=>Math.hypot(s.x-x,s.z-z)<.4))continue;
+    STONES.push({x,z,r:sr(.2,.28),ry:sr(0,6)})}}}
+function distPath(x,z){let best=9;for(const P of PATHS)for(let i=0;i<P.length-1;i++){const [ax,az]=P[i],[bx_,bz_]=P[i+1],vx=bx_-ax,vz=bz_-az,t=clamp(((x-ax)*vx+(z-az)*vz)/(vx*vx+vz*vz),0,1);best=Math.min(best,Math.hypot(x-ax-vx*t,z-az-vz*t))}return best}
+const onStone=(x,z)=>STONES.some(s=>Math.hypot(s.x-x,s.z-z)<s.r+.05);
+
+/* ---------- the ground: moss, earth along the paths, dark wet banks ---------- */
+const groundMesh=(()=>{
+  const G=new THREE.PlaneGeometry(40,40,180,180).rotateX(-Math.PI/2);G.translate(SITE.x,0,SITE.z);
+  const p=G.attributes.position,col=new Float32Array(p.count*3),c=new THREE.Color(),c2=new THREE.Color();
+  const mossA=new THREE.Color('#34421f'),mossB=new THREE.Color('#56632f'),earth=new THREE.Color('#5a4e3a'),bank=new THREE.Color('#3a3626'),
+    bed=new THREE.Color('#2a2a22'),field=new THREE.Color('#6b6a43'),leafy=new THREE.Color('#6a3f22');
+  for(let i=0;i<p.count;i++){const x=p.getX(i),z=p.getZ(i);p.setY(i,groundBase(x,z));
+    const n=fbm(x*.9,z*.9),n2=vnoise(x*3.1,z*3.1);c.copy(mossA).lerp(mossB,n*.9+n2*.2);
+    const r=Math.hypot(x-SITE.x,z-SITE.z);if(r>SITE.r)c.lerp(field,smooth(SITE.r,SITE.r+3,r)*.8);
+    const dp=distPath(x,z);if(dp<.7)c.lerp(earth,(1-smooth(.15,.7,dp))*.55);
+    if(vnoise(x*1.7+40,z*1.7)>.7)c.lerp(leafy,.3);                         // fallen leaves have browned the moss here and there
+    const q=pondQ(x,z);if(q<1.35)c.lerp(bank,1-smooth(.95,1.35,q));if(q<.95)c.copy(bed).lerp(c2.set('#3b3d2c'),n);
+    col.set([c.r,c.g,c.b],i*3)}
+  for(let i=0;i<col.length;i++)col[i]*=1.14;
+  G.setAttribute('color',new THREE.BufferAttribute(col,3));G.computeVertexNormals();
+  const MOSS_TEX=canvasTex(256,256,(x,w,h)=>{x.fillStyle='rgb(222,222,222)';x.fillRect(0,0,w,h);
+    for(let i=0;i<2600;i++){const v=rand(150,255)|0;x.fillStyle=`rgba(${v},${v},${v},${rand(.3,.8)})`;const r=rand(.6,2.2);x.beginPath();x.arc(Math.random()*w,Math.random()*h,r,0,6.283);x.fill()}
+    for(let i=0;i<40;i++){const v=rand(170,235)|0;x.fillStyle=`rgba(${v},${v},${v},.35)`;x.beginPath();x.ellipse(Math.random()*w,Math.random()*h,rand(6,18),rand(4,12),rand(0,3),0,6.283);x.fill()}});
+  MOSS_TEX.wrapS=MOSS_TEX.wrapT=THREE.RepeatWrapping;MOSS_TEX.repeat.set(60,60);
+  const m=new THREE.Mesh(G,new THREE.MeshStandardMaterial({vertexColors:true,roughness:1,map:MOSS_TEX}));m.receiveShadow=true;scene.add(m);return m})();
+
+/* ---------- the raked gravel: a canvas for colour and one for height; the rake draws into both ---------- */
+const GW=600,GH=Math.round(600*(GRAVEL.z1-GRAVEL.z0)/(GRAVEL.x1-GRAVEL.x0));
+const gCol=document.createElement('canvas'),gBump=document.createElement('canvas');gCol.width=gBump.width=GW;gCol.height=gBump.height=GH;
+const gcx=gCol.getContext('2d'),gbx=gBump.getContext('2d');
+const speckle=(()=>{const c=document.createElement('canvas');c.width=c.height=96;const x=c.getContext('2d');x.fillStyle='#cdc7ba';x.fillRect(0,0,96,96);
+  for(let i=0;i<1600;i++){const v=150+Math.random()*95|0;x.fillStyle=`rgb(${v},${v-4},${v-12})`;x.fillRect(Math.random()*96,Math.random()*96,1+Math.random()*1.6,1+Math.random()*1.6)}return gcx.createPattern(c,'repeat')})();
+const bumpSpeck=(()=>{const c=document.createElement('canvas');c.width=c.height=96;const x=c.getContext('2d');x.fillStyle='#808080';x.fillRect(0,0,96,96);
+  for(let i=0;i<1400;i++){const v=110+Math.random()*50|0;x.fillStyle=`rgb(${v},${v},${v})`;x.fillRect(Math.random()*96,Math.random()*96,1.4,1.4)}return gbx.createPattern(c,'repeat')})();
+gcx.fillStyle=speckle;gcx.fillRect(0,0,GW,GH);gbx.fillStyle=bumpSpeck;gbx.fillRect(0,0,GW,GH);
+// the gravel has gone untended: faint old lines, scuffs and fallen leaves
+for(let k=0;k<14;k++){let x=Math.random()*GW,y=Math.random()*GH,a=Math.random()*6.28;gbx.strokeStyle='rgba(70,70,70,.35)';gbx.lineWidth=2;gbx.beginPath();gbx.moveTo(x,y);
+  for(let s=0;s<20;s++){a+=rand(-.3,.3);x+=Math.cos(a)*9;y+=Math.sin(a)*9;gbx.lineTo(x,y)}gbx.stroke()}
+for(let k=0;k<40;k++){const x=Math.random()*GW,y=Math.random()*GH,r=rand(6,22);gbx.fillStyle=`rgba(${rand(60,180)|0},${rand(60,180)|0},${rand(60,180)|0},.25)`;gbx.beginPath();gbx.ellipse(x,y,r,r*rand(.4,.9),rand(0,3),0,6.28);gbx.fill();
+  gcx.fillStyle=`rgba(120,110,95,${rand(.08,.2)})`;gcx.beginPath();gcx.ellipse(x,y,r*.8,r*.6,rand(0,3),0,6.28);gcx.fill()}
+for(let k=0;k<60;k++){gcx.fillStyle=`hsla(${rand(5,35)|0},65%,${rand(30,45)|0}%,.85)`;const x=Math.random()*GW,y=Math.random()*GH;gcx.save();gcx.translate(x,y);gcx.rotate(rand(0,6.3));gcx.beginPath();
+  for(let j=0;j<10;j++){const a=j/10*6.283,rr=j%2?2.6:6;gcx.lineTo(Math.cos(a)*rr,Math.sin(a)*rr)}gcx.fill();gcx.restore()}
+const gColTex=new THREE.CanvasTexture(gCol);gColTex.colorSpace=THREE.SRGBColorSpace;gColTex.anisotropy=8;
+const gBumpTex=new THREE.CanvasTexture(gBump);gBumpTex.anisotropy=8;
+const gravelMesh=new THREE.Mesh(new THREE.PlaneGeometry(GRAVEL.x1-GRAVEL.x0,GRAVEL.z1-GRAVEL.z0).rotateX(-Math.PI/2),
+  new THREE.MeshStandardMaterial({map:gColTex,bumpMap:gBumpTex,bumpScale:2.2,roughness:.96}));
+gravelMesh.position.set((GRAVEL.x0+GRAVEL.x1)/2,.022,(GRAVEL.z0+GRAVEL.z1)/2);gravelMesh.receiveShadow=true;scene.add(gravelMesh);
+// a dark stone kerb around the field
+{const b=new Baker(),w=GRAVEL.x1-GRAVEL.x0,d=GRAVEL.z1-GRAVEL.z0,cx=(GRAVEL.x0+GRAVEL.x1)/2,cz=(GRAVEL.z0+GRAVEL.z1)/2,box=new THREE.BoxGeometry(1,1,1);
+  b.add(box,M.stoneDark,V3(cx,.03,GRAVEL.z0-.05),null,V3(w+.2,.09,.1));b.add(box,M.stoneDark,V3(cx,.03,GRAVEL.z1+.05),null,V3(w+.2,.09,.1));
+  b.add(box,M.stoneDark,V3(GRAVEL.x0-.05,.03,cz),null,V3(.1,.09,d));b.add(box,M.stoneDark,V3(GRAVEL.x1+.05,.03,cz),null,V3(.1,.09,d));b.bake(scene,false)}
+
+// rocks in the gravel on moss islands: a group of three, a pair, and a single low stone
+function rockGeo(seedv,detail=2){const g=new THREE.IcosahedronGeometry(1,detail),p=g.attributes.position,v=new THREE.Vector3();
+  for(let i=0;i<p.count;i++){v.fromBufferAttribute(p,i);const n=vnoise(v.x*1.7+seedv,v.y*1.7+v.z*1.3+seedv*.7)*.45+vnoise(v.x*4+seedv,v.z*4)*.12;v.multiplyScalar(.8+n);if(v.y<-.2)v.y=-.2-(v.y+.2)*.3;p.setXYZ(i,v.x,v.y,v.z)}
+  g.computeVertexNormals();return g}
+const ROCK_GEOS=[1,7,13,21,34].map(s=>rockGeo(s));
+const ISLANDS=[{x:-4.5,z:-5.4,r:1.0,rocks:[[0,0,.55,.95,.45,0],[.5,.25,.32,.5,.3,1],[-.45,.3,.28,.42,.26,2]]},
+  {x:-1.9,z:-6.7,r:.7,rocks:[[0,0,.38,.55,.32,3],[.35,-.1,.22,.25,.2,4]]},
+  {x:-2.7,z:-4.0,r:.5,rocks:[[0,0,.34,.16,.3,1]]}];
+{const b=new Baker(),dome=new THREE.SphereGeometry(1,28,8,0,Math.PI*2,0,Math.PI/2);
+  for(const is of ISLANDS){b.add(dome,M.moss,V3(is.x,.0,is.z),null,V3(is.r,.09,is.r*.92));
+    for(const [ox,oz,sx,sy,sz,gi] of is.rocks){const m=new THREE.Mesh(ROCK_GEOS[gi],M.stone);m.position.set(is.x+ox,sy*.32,is.z+oz);m.scale.set(sx,sy,sz);m.rotation.y=sr(0,6);b.addMesh(m)}}
+  b.bake()}
+const onIsland=(x,z,m=0)=>ISLANDS.some(is=>Math.hypot(x-is.x,z-is.z)<is.r+m);
+
+// raking: 5 tines draw grooves along the stroke and lift the gravel between them; a grid keeps track of how much is done
+const CW=58,CH=52,covered=new Uint8Array(CW*CH);let coverTotal=0,coverDone=0;
+for(let j=0;j<CH;j++)for(let i=0;i<CW;i++){const x=lerp(GRAVEL.x0,GRAVEL.x1,(i+.5)/CW),z=lerp(GRAVEL.z0,GRAVEL.z1,(j+.5)/CH);if(onIsland(x,z,.05))covered[j*CW+i]=2;else coverTotal++}
+const toG=(x,z)=>[(x-GRAVEL.x0)/(GRAVEL.x1-GRAVEL.x0)*GW,(z-GRAVEL.z0)/(GRAVEL.z1-GRAVEL.z0)*GH];
+const PXM=GW/(GRAVEL.x1-GRAVEL.x0);       // canvas pixels per metre
+let gDirty=false,gUpT=0,raked=0;
+for(const is of ISLANDS){const [cx,cy]=toG(is.x,is.z),r0=(is.r+.05)*PXM;
+  for(const [ctx,fill] of [[gcx,speckle],[gbx,bumpSpeck]]){ctx.fillStyle=fill;ctx.beginPath();ctx.ellipse(cx,cy,r0+.36*PXM,(r0+.36*PXM)*.92,0,0,6.283);ctx.fill()}
+  for(let k=0;k<5;k++){const r=r0+(.035+k*.065)*PXM;gbx.lineWidth=3;gbx.strokeStyle='#3c3c3c';gbx.beginPath();gbx.ellipse(cx,cy,r,r*.92,0,0,6.283);gbx.stroke();
+    gcx.lineWidth=2.4;gcx.strokeStyle='rgba(112,104,92,.55)';gcx.beginPath();gcx.ellipse(cx,cy,r,r*.92,0,0,6.283);gcx.stroke();
+    if(k<4){const r2=r+.0325*PXM;gbx.lineWidth=2.6;gbx.strokeStyle='#c4c4c4';gbx.beginPath();gbx.ellipse(cx,cy,r2,r2*.92,0,0,6.283);gbx.stroke();
+      gcx.lineWidth=2;gcx.strokeStyle='rgba(236,232,222,.5)';gcx.beginPath();gcx.ellipse(cx,cy,r2,r2*.92,0,0,6.283);gcx.stroke()}}}
+function rakeStroke(ax,az,bx_,bz_){
+  const dx=bx_-ax,dz=bz_-az,L=Math.hypot(dx,dz);if(L<.004)return 0;
+  const ux=dx/L,uz=dz/L,px=-uz,pz=ux,half=.15;
+  const [a0,a1]=toG(ax,az),[b0,b1]=toG(bx_,bz_);
+  for(const [ctx,fill] of [[gcx,speckle],[gbx,bumpSpeck]]){ctx.lineCap='round';ctx.strokeStyle=fill;ctx.lineWidth=half*2*PXM+3;ctx.beginPath();ctx.moveTo(a0,a1);ctx.lineTo(b0,b1);ctx.stroke()}
+  for(let k=-2;k<=2;k++){const o=k*.065;
+    const [g0,g1]=toG(ax+px*o,az+pz*o),[h0,h1]=toG(bx_+px*o,bz_+pz*o);
+    gbx.lineWidth=3;gbx.strokeStyle='#3c3c3c';gbx.beginPath();gbx.moveTo(g0,g1);gbx.lineTo(h0,h1);gbx.stroke();
+    gcx.lineWidth=2.4;gcx.strokeStyle='rgba(112,104,92,.55)';gcx.beginPath();gcx.moveTo(g0,g1);gcx.lineTo(h0,h1);gcx.stroke();
+    if(k<2){const o2=o+.0325,[r0,r1]=toG(ax+px*o2,az+pz*o2),[s0,s1]=toG(bx_+px*o2,bz_+pz*o2);
+      gbx.lineWidth=2.6;gbx.strokeStyle='#c4c4c4';gbx.beginPath();gbx.moveTo(r0,r1);gbx.lineTo(s0,s1);gbx.stroke();
+      gcx.lineWidth=2;gcx.strokeStyle='rgba(236,232,222,.5)';gcx.beginPath();gcx.moveTo(r0,r1);gcx.lineTo(s0,s1);gcx.stroke()}}
+  // mark the cells under the rake head along the stroke
+  let fresh=0;const steps=Math.ceil(L/.05);
+  for(let s=0;s<=steps;s++){const cx=ax+dx*s/steps,cz=az+dz*s/steps;
+    for(let k=-3;k<=3;k++){const x=cx+px*k*.05,z=cz+pz*k*.05,i=Math.floor((x-GRAVEL.x0)/(GRAVEL.x1-GRAVEL.x0)*CW),j=Math.floor((z-GRAVEL.z0)/(GRAVEL.z1-GRAVEL.z0)*CH);
+      if(i>=0&&i<CW&&j>=0&&j<CH&&covered[j*CW+i]===0){covered[j*CW+i]=1;coverDone++;fresh++}}}
+  raked=coverDone/coverTotal;gDirty=true;return fresh}
+function flushGravel(){if(gDirty&&performance.now()-gUpT>70){gColTex.needsUpdate=gBumpTex.needsUpdate=true;gDirty=false;gUpT=performance.now()}}
+const RAKE_GOAL=.3;                       // a third of the field raked is enough to call the garden tended
+
+/* ---------- stepping stones, moss cushions, the bamboo fence ---------- */
+{const g=new THREE.CylinderGeometry(1,1.04,1,20);const p=g.attributes.position;for(let i=0;i<p.count;i++){const a=Math.atan2(p.getZ(i),p.getX(i)),r=1+.07*Math.sin(a*2+1)+.05*Math.sin(a*3+2)+.03*Math.sin(a*5);if(Math.abs(p.getX(i))+Math.abs(p.getZ(i))>.01){p.setX(i,p.getX(i)*r);p.setZ(i,p.getZ(i)*r)}}g.computeVertexNormals();
+  const im=IM(g,MAT(0xffffff,.92),STONES.length),m4=new THREE.Matrix4(),q=new THREE.Quaternion(),c=new THREE.Color();
+  STONES.forEach((s,i)=>{const y=groundBase(s.x,s.z);m4.compose(V3(s.x,y-.012,s.z),q.setFromEuler(new THREE.Euler(sr(-.02,.02),s.ry,sr(-.02,.02))),V3(s.r,.05,s.r*sr(.8,.95)));im.setMatrixAt(i,m4);
+    im.setColorAt(i,c.setHSL(.08,sr(.03,.06),sr(.28,.38)))});im.receiveShadow=true;im.castShadow=false;scene.add(im)}
+// yotsume-gaki: posts with three bamboo rails, a low open fence around the garden
+{const R=SITE.r+.35,N=Math.round(2*Math.PI*R/1.5),posts=IM(new THREE.CylinderGeometry(1,1,1,7),M.bambooDry,N),rails=IM(new THREE.CylinderGeometry(1,1,1,6),M.bambooDry,N*3);
+  const m4=new THREE.Matrix4(),q=new THREE.Quaternion(),Y=V3(0,1,0),pts=[];
+  for(let i=0;i<N;i++){const a=i/N*6.2832,x=SITE.x+Math.cos(a)*R,z=SITE.z+Math.sin(a)*R,y=groundBase(x,z);pts.push(V3(x,y,z));posts.setMatrixAt(i,m4.compose(V3(x,y+.5,z),q.identity(),V3(.035,1.02,.035)))}
+  let k=0;for(let i=0;i<N;i++){const A=pts[i],B=pts[(i+1)%N];for(const h of [.34,.6,.86]){const a=A.clone().setY(A.y+h),b=B.clone().setY(B.y+h),d=b.clone().sub(a),L=d.length();
+    rails.setMatrixAt(k++,m4.compose(a.clone().addScaledVector(d,.5),q.setFromUnitVectors(Y,d.normalize()),V3(.017,L+.05,.017)))}}
+  posts.castShadow=rails.castShadow=true;scene.add(posts,rails)}
+
+/* ---------- leaf textures, drawn once ---------- */
+function mapleLeaf(x,cx,cy,r,rot){x.save();x.translate(cx,cy);x.rotate(rot);x.beginPath();
+  for(let j=0;j<=14;j++){const a=-Math.PI/2+(j/14)*Math.PI*2,rr=j%2?r*.42:r*(j===0||j===14?.95:j===4||j===10?.78:j===6||j===8?.62:1);x.lineTo(Math.cos(a)*rr,Math.sin(a)*rr)}
+  x.closePath();x.fill();x.fillRect(-r*.04,0,r*.08,r*.7);x.restore()}
+const MAPLE_TEX=canvasTex(256,256,(x)=>{for(let i=0;i<44;i++){const v=205+Math.random()*50|0;x.fillStyle=`rgb(${v},${v},${v})`;const a=Math.random()*6.283,d=Math.pow(Math.random(),.7)*96;mapleLeaf(x,128+Math.cos(a)*d,128+Math.sin(a)*d*.85,rand(22,34),rand(0,6.3))}});
+const LEAF_TEX=canvasTex(64,64,(x)=>{x.fillStyle='#fff';mapleLeaf(x,32,32,28,0)});
+const BAMBOO_LEAF_TEX=canvasTex(256,256,(x)=>{for(let i=0;i<22;i++){const v=200+Math.random()*55|0;x.fillStyle=`rgb(${v},${v},${v})`;x.save();x.translate(128+rand(-70,70),128+rand(-70,70));x.rotate(rand(-1,1)+Math.PI/2);
+  x.beginPath();x.ellipse(0,0,rand(36,52),rand(5,8),0,0,6.283);x.fill();x.restore()}});
+const BAMBOO_CULM_TEX=canvasTex(32,256,(x,w,h)=>{const g=x.createLinearGradient(0,0,w,0);g.addColorStop(0,'#6f7a3a');g.addColorStop(.5,'#a9ad62');g.addColorStop(1,'#6f7a3a');x.fillStyle=g;x.fillRect(0,0,w,h);
+  for(let y=0;y<h;y+=64){x.fillStyle='rgba(60,60,30,.8)';x.fillRect(0,y,w,3);x.fillStyle='rgba(230,230,190,.5)';x.fillRect(0,y+3,w,2)}});
+BAMBOO_CULM_TEX.wrapT=THREE.RepeatWrapping;BAMBOO_CULM_TEX.repeat.set(1,4);
+// sway lives in the vertex shader: the higher above the ground, the more it moves; neighbours move together
+function sway(mat,amp,H,freq){mat.onBeforeCompile=s=>{s.uniforms.uTime=uTime;s.vertexShader='uniform float uTime;\n'+s.vertexShader.replace('#include <project_vertex>',`
+  vec4 mvPosition=vec4(transformed,1.);
+  #ifdef USE_INSTANCING
+  mvPosition=instanceMatrix*mvPosition;
+  #endif
+  mvPosition=modelMatrix*mvPosition;
+  float hh=max(0.,mvPosition.y)/${H.toFixed(2)};float ph=uTime*${freq.toFixed(2)}+mvPosition.x*.33+mvPosition.z*.27;
+  mvPosition.x+=sin(ph)*${amp.toFixed(3)}*hh*hh;mvPosition.z+=cos(ph*.83+1.3)*${(amp*.6).toFixed(3)}*hh*hh;
+  mvPosition=viewMatrix*mvPosition;gl_Position=projectionMatrix*mvPosition;`)};mat.customProgramCacheKey=()=>'sway'+amp+H+freq;return mat}
+const crossQuad=(()=>{const a=new THREE.PlaneGeometry(1,1),b=new THREE.PlaneGeometry(1,1).rotateY(Math.PI/2),g=mergeGeometries([a,b]);
+  const n=g.attributes.normal;for(let i=0;i<n.count;i++)n.setXYZ(i,0,1,0);return g})();   // soft, upward-facing normals light foliage evenly
+
+/* ---------- Japanese maples in autumn colour ---------- */
+const limbGeo=new THREE.CylinderGeometry(1,1,1,7),Yax=V3(0,1,0);
+function limb(b,mat,a,c,r0,r1){const d=c.clone().sub(a),L=d.length();const g=new THREE.CylinderGeometry(r1,r0,L,7);b.add(g,mat,a.clone().addScaledVector(d,.5),new THREE.Euler().setFromQuaternion(new THREE.Quaternion().setFromUnitVectors(Yax,d.normalize())))}
+const foliage=[];          // [pos, scale, color] for every leaf cluster
+const MAPLE_HUES=[[.995,.62,.38],[.015,.7,.42],[.045,.74,.46],[.075,.72,.5],[.11,.6,.48]];
+const trunkBaker=new Baker();
+const MAPLES=[];
+// lift raises the crown on a longer trunk, for a maple pruned to be walked and looked under
+function maple(x,z,s,hueIdx,lift=0){
+  const y0=groundBase(x,z),lean=sr(-.25,.25),la=sr(0,6.3),base=V3(x,y0-.05,z);
+  const p1=base.clone().add(V3(Math.cos(la)*lean*.4,1.0*s+lift,Math.sin(la)*lean*.4)),p2=p1.clone().add(V3(Math.cos(la)*lean*.5,.85*s,Math.sin(la)*lean*.5));
+  limb(trunkBaker,M.bark,base,p1,.11*s,.085*s);limb(trunkBaker,M.bark,p1,p2,.085*s,.06*s);
+  const ends=[p2.clone().add(V3(0,.35*s,0))];limb(trunkBaker,M.bark,p2,ends[0],.06*s,.03*s);
+  for(const [from,n] of [[p1,3],[p2,3]])for(let i=0;i<n;i++){const a=sr(0,6.283),len=sr(.8,1.3)*s,up=sr(.35,.75);
+    const e=from.clone().add(V3(Math.cos(a)*len,up*len,Math.sin(a)*len));limb(trunkBaker,M.bark,from,e,.045*s,.02*s);ends.push(e)}
+  const [hh,ss,ll]=MAPLE_HUES[hueIdx%MAPLE_HUES.length];
+  const f0=foliage.length;
+  for(const e of ends)for(let k=0;k<14;k++){const a=sr(0,6.283),r=Math.sqrt(srand())*.7*s;
+    const cy=e.y+sr(-.16,.2)*s,shade=.72+.36*clamp((cy-p1.y+.1)/(1.5*s),0,1);foliage.push([e.x+Math.cos(a)*r,cy,e.z+Math.sin(a)*r,sr(.55,.8)*s,new THREE.Color().setHSL((hh+sr(-.008,.008)+1)%1,ss,ll+sr(-.025,.025)).multiplyScalar(shade)])}
+  MAPLES.push({x,z,top:p2.clone().add(V3(0,.3*s,0)),touch:p1.clone().lerp(base,.25),r:1.3*s,f0,f1:foliage.length})}
+maple(6.6,-.6,1.05,1);maple(-2.3,3.9,1.0,0);maple(-8.1,-3.3,1.1,2);maple(1.0,-10.4,1.15,0);maple(-.9,-1.5,.82,3,.95);   // beside the start: its crown sits above eye level, framing the first viewmaple(7.4,-4.6,.9,4);
+for(const [a,r,s,h] of [[-.35,12.5,1.5,0],[.5,13,1.4,2],[1.2,12.2,1.6,1],[-1.2,12.8,1.5,3],[-2.0,13.5,1.7,0],[2.0,12.4,1.4,2],[-.8,15,1.8,1]])maple(SITE.x+Math.cos(a)*r,SITE.z+Math.sin(a)*r,s,h);
+
+/* ---------- black pines, cloud-pruned (niwaki) ---------- */
+const PINE_M=new THREE.MeshStandardMaterial({vertexColors:true,roughness:.95}),padGeos=[];
+// a clipped pad of needles: lumpy, lighter where the sun reaches the top, dark underneath
+const PAD=(()=>{const g=new THREE.SphereGeometry(1,18,10),p=g.attributes.position,v=new THREE.Vector3();for(let i=0;i<p.count;i++){v.fromBufferAttribute(p,i);const n=vnoise(v.x*2.6+3,v.z*2.6+v.y*1.7)*.22+vnoise(v.x*6+9,v.z*6)*.08;v.multiplyScalar(.88+n);p.setXYZ(i,v.x,v.y,v.z)}g.computeVertexNormals();return g})();
+function padAt(pos,ry,scl){const g=PAD.clone().applyMatrix4(new THREE.Matrix4().compose(pos,new THREE.Quaternion().setFromEuler(new THREE.Euler(0,ry,0)),scl));const n=g.attributes.normal,col=new Float32Array(n.count*3),c=new THREE.Color();
+  for(let i=0;i<n.count;i++){c.setHSL(.27+.02*Math.random(),.42,lerp(.07,.2,clamp(n.getY(i)*.5+.5,0,1)));col.set([c.r,c.g,c.b],i*3)}g.setAttribute('color',new THREE.BufferAttribute(col,3));padGeos.push(g)}
+function pine(x,z,s){
+  const y0=groundBase(x,z),a0=sr(0,6.283),lean=sr(.2,.45);
+  const pts=[V3(x,y0-.05,z)];let p=pts[0].clone();for(let i=1;i<=5;i++){p=p.clone().add(V3(Math.cos(a0+i*.6)*lean*.25*s,.62*s,Math.sin(a0+i*.6)*lean*.25*s));pts.push(p)}
+  for(let i=0;i<pts.length-1;i++)limb(trunkBaker,M.bark,pts[i],pts[i+1],(.15-.022*i)*s,(.13-.022*i)*s);
+  for(let i=2;i<=5;i++){const n=i===5?1:2;for(let k=0;k<n;k++){const a=sr(0,6.283),len=(i===5?.1:sr(.7,1.15))*s,e=pts[i].clone().add(V3(Math.cos(a)*len,sr(.05,.25)*s,Math.sin(a)*len));
+    if(i<5)limb(trunkBaker,M.bark,pts[i],e,.05*s,.025*s);
+    const w=sr(.55,.85)*s*(i===5?.8:1);padAt(e.clone().add(V3(0,.08*s,0)),sr(0,6),V3(w,.3*s,w*sr(.75,.95)))}}}
+pine(5.4,.6,1.0);pine(-6.3,-9.0,.95);pine(9.6,-11,1.5);pine(-4.4,-14.2,1.6);pine(12.4,-4.2,1.4);pine(-12.6,-6.5,1.5);
+{const m=new THREE.Mesh(mergeGeometries(padGeos),PINE_M);m.castShadow=m.receiveShadow=true;scene.add(m)}
+
+/* ---------- bamboo behind the tea house, beyond the fence ---------- */
+const BN=120,culmM=sway(new THREE.MeshStandardMaterial({map:BAMBOO_CULM_TEX,roughness:.5}),.26,8,.7);
+const culms=IM(new THREE.CylinderGeometry(1,1,1,7,1,true).translate(0,.5,0),culmM,BN);
+const bLeaves=[];
+{const m4=new THREE.Matrix4(),q=new THREE.Quaternion();
+  for(let i=0;i<BN;i++){const a=sr(1.85,3.45),r=sr(10.9,15.5),x=SITE.x+Math.cos(a)*r,z=SITE.z+Math.sin(a)*r,h=sr(5.5,9),rad=sr(.03,.055),y0=groundBase(x,z)-.05;
+    culms.setMatrixAt(i,m4.compose(V3(x,y0,z),q.setFromEuler(new THREE.Euler(sr(-.04,.04),0,sr(-.04,.04))),V3(rad,h,rad)));
+    for(let k=0;k<6;k++)bLeaves.push([x+sr(-.45,.45),y0+h*sr(.55,1),z+sr(-.45,.45),sr(.7,1.1)])}
+  culms.castShadow=true;culms.receiveShadow=true;scene.add(culms)}
+const bLeafM=sway(new THREE.MeshStandardMaterial({map:BAMBOO_LEAF_TEX,alphaTest:.45,side:THREE.DoubleSide,roughness:.7}),.26,8,.7);
+{const im=IM(crossQuad,bLeafM,bLeaves.length),m4=new THREE.Matrix4(),q=new THREE.Quaternion(),c=new THREE.Color();
+  bLeaves.forEach(([x,y,z,s],i)=>{im.setMatrixAt(i,m4.compose(V3(x,y,z),q.setFromEuler(new THREE.Euler(sr(-.3,.3),sr(0,6.3),sr(-.3,.3))),V3(s,s,s)));im.setColorAt(i,c.setHSL(sr(.2,.25),sr(.35,.5),sr(.17,.27)))});
+  im.castShadow=true;scene.add(im)}
+
+/* ---------- the maple foliage, all in one draw ---------- */
+const mapleM=sway(new THREE.MeshStandardMaterial({map:MAPLE_TEX,alphaTest:.45,side:THREE.DoubleSide,roughness:.75}),.05,4,1.1);
+const MAPLE_BASE=[];   // each leaf cluster's place and colour, so the revival can thin, fill and tint it
+{const im=IM(crossQuad,mapleM,foliage.length),m4=new THREE.Matrix4(),q=new THREE.Quaternion();
+  foliage.forEach(([x,y,z,s,c],i)=>{const p=V3(x,y,z),qq=q.setFromEuler(new THREE.Euler(sr(-.5,.5),sr(0,6.3),sr(-.5,.5))).clone(),sc=V3(s,s*.8,s);im.setMatrixAt(i,m4.compose(p,qq,sc));im.setColorAt(i,c);MAPLE_BASE.push({p,q:qq,s:sc,c:c.clone()})});
+  im.castShadow=true;scene.add(im);var mapleIM=im}
+trunkBaker.bake();
+
+/* ---------- clipped azaleas (karikomi) ---------- */
+{const b=new Baker(),bush=MAT(0x37502c,.95),s=new THREE.SphereGeometry(1,14,9);
+  for(const [x,z,w] of [[2.0,-2.0,.6],[6.9,-3.0,.7],[6.3,-1.4,.5],[3.0,-6.6,.6],[-.2,-8.0,.55],[-1.4,2.9,.5],[-6.8,-.6,.55],[-7.9,-5.0,.5],[4.7,-.4,.45],[-.3,-3.4,.5]]){
+    const y=groundBase(x,z);for(let k=0;k<3;k++)b.add(s,bush,V3(x+sr(-.25,.25)*w,y+.12*w,z+sr(-.25,.25)*w),null,V3(w*sr(.7,1),w*sr(.45,.6),w*sr(.7,1)))}
+  b.bake()}
+
+/* ---------- fallen leaves on the moss, a few floating on the pond ---------- */
+const leafM=new THREE.MeshStandardMaterial({map:LEAF_TEX,alphaTest:.45,side:THREE.DoubleSide,roughness:.8});
+const floatLeaves=[];
+{const N=640,im=IM(new THREE.PlaneGeometry(1,1).rotateX(-Math.PI/2),leafM,N),m4=new THREE.Matrix4(),q=new THREE.Quaternion(),c=new THREE.Color();let n=0;
+  for(let k=0;k<5000&&n<N;k++){const m=MAPLES[k%MAPLES.length],a=sr(0,6.283),r=Math.abs(sr(-1,1)*sr(0,1))*3.2,x=m.x+Math.cos(a)*r,z=m.z+Math.sin(a)*r;
+    if(onBridge(x,z))continue;const [tl,tz]=teaLocal(x,z);if(teaPlatform(tl,tz)!==null)continue;
+    const water=inPond(x,z);if(water&&srand()>.25)continue;if(inGravel(x,z)&&srand()>.12)continue;
+    const y=water?WATER_Y+.004:inGravel(x,z)?.03:groundBase(x,z)+.012,s=sr(.05,.08);
+    m4.compose(V3(x,y,z),q.setFromEuler(new THREE.Euler(sr(-.15,.15),sr(0,6.3),sr(-.15,.15))),V3(s,s,s));im.setMatrixAt(n,m4);
+    const [hh,ss,ll]=MAPLE_HUES[k%5];im.setColorAt(n,c.setHSL(hh+sr(-.02,.03),ss*sr(.7,1),ll*sr(.75,1)));if(water)floatLeaves.push({i:n,x,z,ry:sr(0,6.3),s,ph:sr(0,9)});n++}
+  im.count=n;im.receiveShadow=true;scene.add(im);var fallenIM=im}
+// and a few still coming down
+const DL=56,dlIM=IM(new THREE.PlaneGeometry(1,1),leafM,DL),dls=[];
+function respawnLeaf(d){const m=MAPLES[Math.floor(Math.random()*MAPLES.length)];d.x=m.top.x+rand(-1,1);d.y=m.top.y+rand(-.4,.3);d.z=m.top.z+rand(-1,1);d.vy=rand(.18,.32)}
+for(let i=0;i<DL;i++){const d={rx:rand(0,6),ry:rand(0,6),vr:rand(.6,1.6),ph:rand(0,9)};respawnLeaf(d);d.y=rand(.2,d.y);dls.push(d);dlIM.setColorAt(i,new THREE.Color().setHSL(...MAPLE_HUES[i%5]))}
+scene.add(dlIM);
+function shakeMaple(m){reviveMaple(m);for(let k=0;k<10;k++){const d=dls[Math.floor(Math.random()*DL)];d.x=m.top.x+rand(-.9,.9);d.y=m.top.y+rand(-.6,.2);d.z=m.top.z+rand(-.9,.9);d.vy=rand(.25,.4)}}
+
+/* ---------- three stone lanterns, lit by the visitor at dusk ---------- */
+const LANTERNS=[];
+{const b=new Baker(),G=M.granite;
+  const hex=(rt,rb,h)=>new THREE.CylinderGeometry(rt,rb,h,6);
+  function paper(){return new THREE.MeshStandardMaterial({color:0xf2e8d2,roughness:.9,emissive:0xffb060,emissiveIntensity:0,side:THREE.DoubleSide})}
+  function windows(x,y,z,ry,d,w,h,pm,sides=[0,Math.PI]){for(const a of sides){const m=new THREE.Mesh(new THREE.PlaneGeometry(w,h),pm);m.position.set(x+Math.sin(ry+a)*d,y,z+Math.cos(ry+a)*d);m.rotation.y=ry+a;scene.add(m)}}
+  function finish(name,x,fy,z,pm){const fire=V3(x,fy,z),light=new THREE.PointLight(0xffb468,0,5,1.5);light.position.copy(fire).add(V3(0,.02,0));scene.add(light);
+    const fl=new THREE.Sprite(new THREE.SpriteMaterial({map:SOFT,color:0xffc070,transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,opacity:0}));fl.position.copy(fire);fl.scale.setScalar(.06);scene.add(fl);
+    const halo=new THREE.Sprite(new THREE.SpriteMaterial({map:SOFT,color:0xff9a48,transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,opacity:0}));halo.position.copy(fire);halo.scale.setScalar(.9);scene.add(halo);
+    LANTERNS.push({name,fire,pm,light,fl,halo,lit:false,litT:0,foot:V3(x,0,z)})}
+  {const [x,z,ry]=[2.6,-5.6,.9],y=groundBase(x,z),pm=paper();      // kasuga: tall, on a hexagonal pillar
+    b.add(hex(.27,.31,.12),G,V3(x,y+.06,z),[0,ry,0]);b.add(new THREE.CylinderGeometry(.085,.1,.74,10),G,V3(x,y+.49,z));b.add(hex(.21,.15,.12),G,V3(x,y+.92,z),[0,ry,0]);
+    b.add(hex(.145,.145,.27),G,V3(x,y+1.115,z),[0,ry,0]);b.add(hex(.06,.37,.19),G,V3(x,y+1.345,z),[0,ry,0]);b.add(new THREE.SphereGeometry(.055,10,8),G,V3(x,y+1.47,z));b.add(new THREE.ConeGeometry(.03,.07,8),G,V3(x,y+1.55,z));
+    windows(x,y+1.115,z,ry,.127,.1,.15,pm);finish('kasuga lantern',x,y+1.115,z,pm)}
+  {const [x,z,ry]=[5.95,-2.0,.3],y=Math.max(groundBase(x,z),WATER_Y-.05),pm=paper();   // yukimi: low, wide roof, three legs at the water's edge
+    for(let k=0;k<3;k++){const a=ry+k*2.094,lx=x+Math.cos(a)*.17,lz=z+Math.sin(a)*.17;b.add(new THREE.CylinderGeometry(.03,.04,.42,7),G,V3(lx,y+.2,lz),[Math.sin(a)*.22,0,-Math.cos(a)*.22])}
+    b.add(hex(.13,.13,.17),G,V3(x,y+.48,z),[0,ry,0]);b.add(hex(.05,.52,.15),G,V3(x,y+.635,z),[0,ry,0]);b.add(new THREE.SphereGeometry(.05,10,8),G,V3(x,y+.74,z));
+    windows(x,y+.48,z,ry,.114,.09,.11,pm);finish('yukimi lantern',x,y+.48,z,pm)}
+  {const [x,z,ry]=[-3.0,2.35,-.9],y=groundBase(x,z),pm=paper();     // oribe: a square post planted in the moss by the tea path
+    b.add(new THREE.BoxGeometry(.16,.78,.16),G,V3(x,y+.39,z),[0,ry,0]);b.add(new THREE.BoxGeometry(.27,.06,.27),G,V3(x,y+.81,z),[0,ry,0]);b.add(new THREE.BoxGeometry(.2,.2,.2),G,V3(x,y+.94,z),[0,ry,0]);
+    b.add(new THREE.CylinderGeometry(.03,.25,.14,4),G,V3(x,y+1.11,z),[0,ry+Math.PI/4,0]);b.add(new THREE.SphereGeometry(.045,10,8),G,V3(x,y+1.21,z));
+    windows(x,y+.94,z,ry,.102,.12,.12,pm);finish('oribe lantern',x,y+.94,z,pm)}
+  b.bake()}
+
+/* ---------- the bell pavilion (shōrō): pull the rope, the log swings into the bell ---------- */
+const bellG=group(BELL.x,0,BELL.z,BELL.ry);bellG.name="bell pavilion";
+{const b=new Baker();b.add(new THREE.BoxGeometry(1.9,.14,1.9),M.granite,V3(0,.05,0));
+  for(const sx of [-1,1])for(const sz of [-1,1])b.add(new THREE.CylinderGeometry(.065,.075,2.36,10),M.woodDark,V3(sx*.75,1.3,sz*.75));
+  for(const s of [-1,1]){b.add(new THREE.BoxGeometry(1.74,.14,.12),M.woodDark,V3(0,2.45,s*.75));b.add(new THREE.BoxGeometry(.12,.14,1.74),M.woodDark,V3(s*.75,2.45,0))}
+  b.add(new THREE.BoxGeometry(2.25,.1,.1),M.woodDark,V3(.25,2.43,0));
+  b.add(new THREE.BoxGeometry(.1,.16,.1),M.woodDark,V3(0,2.32,0));
+  b.bake(bellG);
+  const roof=new THREE.Mesh(roofGeo(2.9,2.9,.55,.24,16),M.tile);roof.position.y=2.52;roof.castShadow=true;bellG.add(roof);
+  ball(.07,0,2.52+1.45*.55+.04,0,M.bronze,bellG)}
+const bellPivot=group(0,2.3,0,0,bellG);
+{const pts=[[0,0],[.05,0],[.05,-.06],[.2,-.08],[.25,-.14],[.27,-.38],[.285,-.62],[.33,-.72],[.335,-.78],[.3,-.78]].map(([r,y])=>new THREE.Vector2(r,y));
+  const bm=new THREE.MeshStandardMaterial({color:0x4b5a4a,roughness:.42,metalness:.7,side:THREE.DoubleSide});
+  const bm_=new THREE.Mesh(new THREE.LatheGeometry(pts,32),bm);bm_.castShadow=true;bellPivot.add(bm_);
+  for(const [y,r] of [[-.3,.276],[-.5,.282],[-.66,.3]]){const t=new THREE.Mesh(new THREE.TorusGeometry(r,.008,6,32),bm);t.rotation.x=Math.PI/2;t.position.y=y;bellPivot.add(t)}
+  const boss=new THREE.Mesh(new THREE.CircleGeometry(.05,16),bm);boss.position.set(.285,-.55,0);boss.rotation.y=Math.PI/2;bellPivot.add(boss);mergeChildren(bellPivot,bm)}
+const striker=group(0,0,0,0,bellG);       // the log (shumoku), hung by two ropes, swung by its rope
+{const log=cyl(.065,.065,1.0,.85,1.75,0,MAT(0x8a6d4c,.85),12,striker);log.rotation.z=Math.PI/2;
+  for(const x of [.5,1.15])cyl(.008,.008,.68,x,2.09,0,M.rope,5,striker,false);
+  cyl(.012,.012,.62,1.35,1.44,0,M.rope,6,striker,false);ball(.03,1.35,1.12,0,M.rope,striker);mergeChildren(striker,M.rope)}
+const ROPE_L=V3(1.35,1.15,0),ROPE=new THREE.Vector3(),BELL_P=new THREE.Vector3();
+bellG.updateMatrixWorld(true);ROPE.copy(bellG.localToWorld(ROPE_L.clone()));BELL_P.copy(bellG.localToWorld(V3(0,1.85,0)));
+
+/* ---------- the pagoda (gojū-no-tō), beyond the fence across the garden ---------- */
+const PAGODA_WALL=MAT(0xffffff,.9,0,{map:canvasTex(256,256,(x,w,h)=>{x.fillStyle='#e3dccb';x.fillRect(0,0,w,h);const W='#3b2d23';x.fillStyle=W;
+  x.fillRect(0,0,w,12);x.fillRect(0,h-16,w,16);x.fillRect(0,0,14,h);x.fillRect(w-14,0,14,h);x.fillRect(82,0,10,h);x.fillRect(w-92,0,10,h);x.fillRect(0,64,w,7);
+  x.fillStyle='#4a3326';x.fillRect(96,78,64,h-98);x.fillStyle='rgba(190,160,110,.8)';for(let r=0;r<5;r++)for(let c=0;c<3;c++){x.beginPath();x.arc(108+c*20,96+r*26,2.6,0,6.283);x.fill()}
+  x.fillStyle=W;x.fillRect(127,78,2,h-98);for(const ox of [24,182]){x.fillRect(ox,96,50,4);x.fillRect(ox,170,50,4);for(let k=0;k<7;k++)x.fillRect(ox+3+k*7,96,3,78)}})});
+{const b=new Baker(),root=V3(PAGODA.x,groundBase(PAGODA.x,PAGODA.z),PAGODA.z),box=new THREE.BoxGeometry(1,1,1);
+  b.add(box,M.granite,root.clone().add(V3(0,.35,0)),null,V3(6.2,.7,6.2));
+  let y=.7;
+  for(let i=0;i<5;i++){const w=3.3-i*.38,h=1.42-i*.05,c=root.clone().add(V3(0,y,0));
+    b.add(box,PAGODA_WALL,c.clone().add(V3(0,h/2,0)),null,V3(w-.1,h,w-.1));
+    if(i===0)for(let k=0;k<3;k++)b.add(box,M.granite,root.clone().add(V3(0,.58-k*.23,3.25+k*.3)),null,V3(1.7-k*.0,.23,.32));
+    b.add(box,M.woodDark,c.clone().add(V3(0,h-.08,0)),null,V3(w+.04,.18,w+.04));
+    b.add(box,M.woodDark,c.clone().add(V3(0,h+.12,0)),null,V3(w+.55,.24,w+.55));
+    const R=w+2.25,top=i===4?R/2:1.1;b.add(roofGeo(R,R,.42,.32,14,top),M.tile,c.clone().add(V3(0,h+.22,0)));
+    y+=h+.22+top*.42-.06}
+  const sp=root.clone().add(V3(0,y,0));b.add(new THREE.CylinderGeometry(.045,.07,3.1,8),M.bronze,sp.clone().add(V3(0,1.5,0)));
+  for(let k=0;k<9;k++)b.add(new THREE.TorusGeometry(.2-k*.009,.025,6,16),M.bronze,sp.clone().add(V3(0,.45+k*.2,0)),[Math.PI/2,0,0]);
+  b.add(new THREE.SphereGeometry(.09,10,8),M.bronze,sp.clone().add(V3(0,3.1,0)));
+  b.bake(scene,false)}
+
+/* ---------- cedars (sugi) far beyond the fence, layered into the haze ---------- */
+{const b=new Baker(),cone=new THREE.ConeGeometry(1,1,10),near=MAT(0x35443a,1),far=MAT(0x4c5856,1),pa=Math.atan2(PAGODA.z-SITE.z,PAGODA.x-SITE.x);
+  const ring=(r0,r1,mat,n,gap)=>{let made=0;for(let k=0;k<400&&made<n;k++){const a=sr(-Math.PI,Math.PI),r=sr(r0,r1);if(Math.abs(((a-pa+Math.PI*3)%(Math.PI*2))-Math.PI)<gap)continue;
+    const x=SITE.x+Math.cos(a)*r,z=SITE.z+Math.sin(a)*r,y=groundBase(x,z)-.3,h=sr(7,12),w=sr(.8,1.25);
+    for(let t=0;t<3;t++){const f=1-t*.28;b.add(cone,mat,V3(x+sr(-.08,.08),y+h*(.3+t*.24),z+sr(-.08,.08)),[0,sr(0,6),0],V3(w*f,h*.5*f,w*f))}made++}};
+  ring(20,27,near,46,.5);ring(30,40,far,56,.3);b.bake(scene,false)}
+
+/* ---------- a stone water basin (tsukubai) by the tea path, with a bamboo ladle ---------- */
+const TSUKU=V3(-3.55,0,3.05);
+{const b=new Baker();b.add(new THREE.CylinderGeometry(.27,.31,.32,22),M.granite,V3(TSUKU.x,.15,TSUKU.z));
+  b.add(new THREE.CylinderGeometry(.008,.008,.46,6),M.bambooDry,V3(TSUKU.x+.02,.33,TSUKU.z),[0,.5,Math.PI/2]);b.add(new THREE.CylinderGeometry(.036,.032,.05,12),M.bambooDry,V3(TSUKU.x-.2,.345,TSUKU.z+.11));
+  for(const [dx,dz,s] of [[.0,.48,.24],[-.38,.3,.16],[.4,.28,.14]]){const r=new THREE.Mesh(ROCK_GEOS[(dx*10|0)&3],M.stone);r.position.set(TSUKU.x+dx,.02,TSUKU.z+dz);r.scale.set(s,s*.45,s);b.addMesh(r)}
+  b.bake()}
+const basinWater=new THREE.Mesh(new THREE.CircleGeometry(.2,24).rotateX(-Math.PI/2),MAT(0x1b2e29,.06,.05,{envMapIntensity:1.4}));basinWater.position.set(TSUKU.x,.3,TSUKU.z);scene.add(basinWater);
+const basinRing=new THREE.Mesh(new THREE.RingGeometry(.9,1,28).rotateX(-Math.PI/2),new THREE.MeshBasicMaterial({color:0xeef4f0,transparent:true,opacity:0,depthWrite:false}));basinRing.position.set(TSUKU.x,.302,TSUKU.z);scene.add(basinRing);
+let basinT=9;
+
+/* ---------- distant wooded hills, softened by haze ---------- */
+{const b=new Baker(),s=new THREE.SphereGeometry(1,18,10,0,Math.PI*2,0,Math.PI/2),near=MAT(0x56603f,1),far=MAT(0x6f7a77,1);
+  for(let k=0;k<14;k++){const a=k/14*6.283+sr(-.2,.2),r=sr(34,44);b.add(s,near,V3(SITE.x+Math.cos(a)*r,-.5,SITE.z+Math.sin(a)*r),null,V3(sr(10,16),sr(4,8),sr(8,12)))}
+  for(let k=0;k<10;k++){const a=k/10*6.283+sr(-.3,.3),r=sr(60,75);b.add(s,far,V3(SITE.x+Math.cos(a)*r,-1,SITE.z+Math.sin(a)*r),null,V3(sr(18,26),sr(9,15),sr(14,20)))}
+  b.bake(scene,false)}
+
+/* ---------- the pond: a dark, still surface that wakes when the spring runs ---------- */
+const WATER_N=canvasTex(256,256,(x,w,h)=>{const img=x.createImageData(w,h),H=(i,j)=>Math.sin(i/w*6.283*3+Math.sin(j/h*6.283*2)*1.3)*.5+Math.sin(j/h*6.283*4+i/w*6.283)*.35+Math.sin((i+j)/w*6.283*5)*.2;
+  for(let j=0;j<h;j++)for(let i=0;i<w;i++){const dx=H(i+1,j)-H(i-1,j),dz=H(i,j+1)-H(i,j-1),n=V3(-dx*2,-dz*2,1).normalize(),o=(j*w+i)*4;
+    img.data[o]=(n.x*.5+.5)*255;img.data[o+1]=(n.y*.5+.5)*255;img.data[o+2]=(n.z*.5+.5)*255;img.data[o+3]=255}x.putImageData(img,0,0)},false);
+WATER_N.wrapS=WATER_N.wrapT=THREE.RepeatWrapping;WATER_N.repeat.set(2.4,1.7);
+const pondOutline=[];for(let k=0;k<96;k++){const a=k/96*6.2832,w=1+.12*Math.sin(3*a+.6)+.07*Math.sin(5*a-1.1);pondOutline.push([POND.x+Math.cos(a)*POND.rx*w,POND.z+Math.sin(a)*POND.rz*w])}
+const waterMat=new THREE.MeshStandardMaterial({color:0x1b302b,roughness:.08,metalness:.05,transparent:true,opacity:.8,normalMap:WATER_N,normalScale:new THREE.Vector2(.18,.18),envMapIntensity:1.4,depthWrite:false});
+const pondMesh=(()=>{const s=new THREE.Shape(pondOutline.map(([x,z])=>new THREE.Vector2(x,-z)));const g=new THREE.ShapeGeometry(s,48).rotateX(-Math.PI/2);
+  const uv=g.attributes.uv,p=g.attributes.position;for(let i=0;i<p.count;i++)uv.setXY(i,(p.getX(i)-POND.x)/(POND.rx*2)+.5,(p.getZ(i)-POND.z)/(POND.rz*2)+.5);
+  const m=new THREE.Mesh(g,waterMat);m.position.y=WATER_Y;m.renderOrder=2;scene.add(m);return m})();
+// rounded stones along the bank, and a long granite slab across the narrow middle
+{const im=IM(ROCK_GEOS[0],MAT(0xffffff,.95),80),m4=new THREE.Matrix4(),q=new THREE.Quaternion(),c=new THREE.Color();let n=0,acc=0;
+  for(let k=0;k<pondOutline.length;k++){const [x,z]=pondOutline[k],[px,pz]=pondOutline[(k+95)%96];acc+=Math.hypot(x-px,z-pz);if(acc<.34)continue;acc=0;
+    if(Math.abs(x-BRIDGE.x)<.6&&(Math.abs(z-BRIDGE.z0)<.6||Math.abs(z-BRIDGE.z1)<.6))continue;if(Math.hypot(x-5.95,z+2)<.35)continue;
+    const s=sr(.16,.3);m4.compose(V3(x,WATER_Y+.02,z),q.setFromEuler(new THREE.Euler(0,sr(0,6.3),0)),V3(s*sr(1,1.5),s*sr(.5,.8),s));im.setMatrixAt(n,m4);im.setColorAt(n,c.setHSL(.1,sr(.03,.06),sr(.15,.25)));n++}
+  im.count=n;im.castShadow=true;im.receiveShadow=true;scene.add(im)}
+{const b=new Baker(),L=BRIDGE.z1-BRIDGE.z0,cz=(BRIDGE.z0+BRIDGE.z1)/2;
+  b.add(new THREE.BoxGeometry(BRIDGE.hw*2,.12,L),MAT(0x7d796f,.95),V3(BRIDGE.x,BRIDGE.y-.06,cz));
+  for(const z of [BRIDGE.z0+.25,cz,BRIDGE.z1-.25])b.add(new THREE.BoxGeometry(.5,.5,.3),M.stoneDark,V3(BRIDGE.x,-.2,z));b.bake()}
+
+/* ---------- ripples ---------- */
+const ripples=[];for(let i=0;i<20;i++){const m=new THREE.Mesh(new THREE.RingGeometry(.92,1,40).rotateX(-Math.PI/2),new THREE.MeshBasicMaterial({color:0xeef4f0,transparent:true,opacity:0,depthWrite:false}));
+  m.position.y=WATER_Y+.006;m.visible=false;m.renderOrder=3;scene.add(m);ripples.push({m,age:9,dur:1.6,size:.4})}
+let ripNext=0;
+function ripple(x,z,size=.4,dur=1.8){if(!inPond(x,z))return;const r=ripples[ripNext];ripNext=(ripNext+1)%ripples.length;r.m.position.x=x;r.m.position.z=z;r.age=0;r.dur=dur;r.size=size;r.m.visible=true}
+function updateRipples(dt){for(const r of ripples){if(!r.m.visible)continue;r.age+=dt;const k=r.age/r.dur;if(k>=1){r.m.visible=false;continue}
+  r.m.scale.setScalar(.03+r.size*k);r.m.material.opacity=.38*(1-k)*Math.min(1,k*6)}}
+
+const LILY_PADS=[];
+{const N=16,im=IM(new THREE.CircleGeometry(1,20,.35,Math.PI*2-.7).rotateX(-Math.PI/2),MAT(0xffffff,.55),N),m4=new THREE.Matrix4(),q=new THREE.Quaternion(),c=new THREE.Color();let n=0;
+  for(let k=0;k<400&&n<N;k++){const x=POND.x+sr(-1,1)*POND.rx,z=POND.z+sr(-1,1)*POND.rz;if(pondQ(x,z)>.72||Math.abs(x-BRIDGE.x)<.65||Math.hypot(x-5.75,z+4.6)<.5)continue;
+    const cl=srand()<.6;for(let j=0;j<(cl?3:1)&&n<N;j++){const s=sr(.09,.18),px=x+sr(-.25,.25),pz=z+sr(-.25,.25);m4.compose(V3(px,WATER_Y+.004+j*.0005,pz),q.setFromEuler(new THREE.Euler(0,sr(0,6.3),0)),V3(s,1,s));im.setMatrixAt(n,m4);LILY_PADS.push({x:px,z:pz,s});
+      im.setColorAt(n,srand()<.3?c.setHSL(.13,.45,.33):c.setHSL(sr(.22,.27),sr(.35,.5),sr(.18,.25)));n++}}
+  im.count=n;im.receiveShadow=true;scene.add(im);var LILY_IM=im}
+
+/* ---------- koi ---------- */
+const KOI_KINDS=[[0xefe9dd,[0xc43f26,0xc43f26]],[0xd7a23f,[]],[0xf0ebe1,[0xc4452a,0x1d1d1d]],[0x8a6646,[]],[0xe0772f,[0xf2ede2]],[0x232323,[0xe8e2d4]],[0xdcdcd4,[]]];
+const koiBody=new THREE.SphereGeometry(1,16,10),koiFin=(()=>{const s=new THREE.Shape();s.moveTo(0,0);s.quadraticCurveTo(-.5,.55,-1,.42);s.lineTo(-.82,0);s.lineTo(-1,-.42);s.quadraticCurveTo(-.5,-.55,0,0);return new THREE.ShapeGeometry(s,6)})();
+function randomInPond(out,lim=.55){for(let k=0;k<60;k++){const x=POND.x+rand(-1,1)*POND.rx,z=POND.z+rand(-1,1)*POND.rz;if(pondQ(x,z)<lim)return out.set(x,0,z)}return out.set(POND.x,0,POND.z)}
+// each koi is three meshes: the body with its patches painted in, both side fins, and the swimming tail
+const KOI_MAT=new THREE.MeshStandardMaterial({vertexColors:true,roughness:.45});
+function koiPart(sx,sy,sz,x,y,z,hex){const g=koiBody.clone().applyMatrix4(new THREE.Matrix4().compose(V3(x,y,z),new THREE.Quaternion(),V3(sx,sy,sz))),c=new THREE.Color(hex),n=g.attributes.position.count,a=new Float32Array(n*3);
+  for(let i=0;i<n;i++){a[i*3]=c.r;a[i*3+1]=c.g;a[i*3+2]=c.b}g.setAttribute('color',new THREE.BufferAttribute(a,3));return g}
+const kois=KOI_KINDS.map(([base,patches],i)=>{
+  const g=new THREE.Group(),s=rand(.8,1.2),fm=new THREE.MeshStandardMaterial({color:base,roughness:.5,transparent:true,opacity:.75,side:THREE.DoubleSide});
+  g.add(new THREE.Mesh(mergeGeometries([koiPart(.19,.05,.062,0,0,0,base),...patches.map((pc,k)=>koiPart(.07+k*.01,.03,.05,.06-k*.11,.024,(k?-.012:.01),pc))]),KOI_MAT));
+  const tail=new THREE.Group();tail.position.x=-.17;g.add(tail);const tf=new THREE.Mesh(koiFin,fm);tf.scale.set(.1,.07,1);tf.rotation.x=Math.PI/2;tail.add(tf);
+  g.add(new THREE.Mesh(mergeGeometries([-1,1].map(sz=>koiFin.clone().applyMatrix4(new THREE.Matrix4().compose(V3(.07,-.012,sz*.05),new THREE.Quaternion().setFromEuler(new THREE.Euler(Math.PI/2,0,sz*.9)),V3(.05,.035,1))))),fm));
+  g.scale.setScalar(s);const pos=randomInPond(new THREE.Vector3());pos.y=rand(-.28,-.18);g.position.copy(pos);scene.add(g);
+  return {g,tail,pos,head:rand(0,6.28),speed:.1,target:randomInPond(new THREE.Vector3()),ph:rand(0,9),depth:rand(-.28,-.17),mouthT:rand(1,5)}});
+const attract={on:false,p:new THREE.Vector3(),t:0};       // a hand pointing at the water draws the koi
+const _kd=new THREE.Vector3();
+function updateKoi(dt,t){
+  attract.t=Math.max(0,attract.t-dt);if(attract.t<=0)attract.on=false;
+  for(const k of kois){let goal=k.target,want=(waterOn?.16:.09),depth=k.depth;
+    let flake=null,fd=1e9;for(const f of flakes)if(f.alive){const d=Math.hypot(f.m.position.x-k.pos.x,f.m.position.z-k.pos.z);if(d<fd){fd=d;flake=f}}
+    if(flake&&fd<3){goal=flake.m.position;want=.32;depth=WATER_Y-.035;
+      if(fd<.08&&k.pos.y>WATER_Y-.08){flake.alive=false;flake.m.visible=false;ripple(k.pos.x,k.pos.z,.18,.9);const P=V3(k.pos.x,WATER_Y,k.pos.z);if(!realSnd('koi_eat',P))drop(P,.6)}}
+    else if(attract.on&&k.pos.distanceTo(attract.p)<3.5){goal=attract.p;want=.24;depth=WATER_Y-.05}
+    else if(Math.hypot(goal.x-k.pos.x,goal.z-k.pos.z)<.25)randomInPond(k.target);
+    _kd.set(goal.x-k.pos.x,0,goal.z-k.pos.z);const close=_kd.length();
+    let h=Math.atan2(_kd.z,_kd.x);let dh=((h-k.head+Math.PI*3)%(Math.PI*2))-Math.PI;k.head+=clamp(dh,-dt*1.6,dt*1.6);
+    k.speed+=((close<.12?.02:want)-k.speed)*Math.min(1,dt*1.5);
+    const nx=k.pos.x+Math.cos(k.head)*k.speed*dt,nz=k.pos.z+Math.sin(k.head)*k.speed*dt;
+    if(pondQ(nx,nz)<.8){k.pos.x=nx;k.pos.z=nz}else{k.head+=dt*2.5;randomInPond(k.target)}
+    k.pos.y+=(depth-k.pos.y)*Math.min(1,dt*.8);
+    if(k.pos.y>WATER_Y-.07&&(k.mouthT-=dt)<0){k.mouthT=rand(.8,2.5);ripple(k.pos.x+Math.cos(k.head)*.15,k.pos.z+Math.sin(k.head)*.15,.12,.8)}
+    k.g.position.copy(k.pos);k.g.rotation.set(0,-k.head,0);k.tail.rotation.y=Math.sin(t*(5+k.speed*30)+k.ph)*(.25+k.speed*1.2)}}
+
+/* ---------- koi food: a tin on the bank stone; shake it over the water ---------- */
+const FOOD_HOME=V3(2.52,.2,-2.12);
+{const s=new THREE.Mesh(ROCK_GEOS[2],M.stone);s.position.set(2.52,.0,-2.12);s.scale.set(.28,.17,.24);s.castShadow=true;scene.add(s)}
+const foodTin=group(FOOD_HOME.x,FOOD_HOME.y,FOOD_HOME.z);
+cyl(.04,.04,.08,0,.0,0,MAT(0x6a2a22,.5,.3),18,foodTin);cyl(.042,.042,.012,0,.045,0,MAT(0xb08d52,.35,.7),18,foodTin);
+const FOOD=FOOD_HOME.clone();
+const flakes=[];for(let i=0;i<36;i++){const m=new THREE.Mesh(new THREE.CircleGeometry(.009,5).rotateX(-Math.PI/2),MAT(0xc88a3a,.8));m.visible=false;scene.add(m);flakes.push({m,alive:false,t:0})}
+let flakeCount=0,foodHeld=false,foodLost=0,foodHeldT=0,sprinkleT=0;
+function dropFlakes(x,z,n){startAudio();let k=0;for(let i=0;i<n;i++){const a=rand(0,6.283),r=rand(0,.12),fx=x+Math.cos(a)*r,fz=z+Math.sin(a)*r;if(!inPond(fx,fz))continue;
+  const f=flakes[(flakeCount++)%flakes.length];f.alive=true;f.t=0;f.m.visible=true;f.m.position.set(fx,WATER_Y+.004,fz);k++}
+  if(k){ripple(x,z,.2,1);if(!realSnd('koi_food',V3(x,WATER_Y+.2,z)))tick(V3(x,.2,z),4200,.05,.03,0,3)}}
+function grabFood(){if(!renderer.xr.isPresenting){dropFlakes(3.1,-2.7,7);return}
+  startAudio();foodHeld=true;foodLost=0;foodHeldT=0;tick(FOOD,1500,.12,.08,0,2);holdHint('You have the koi food.',h=>h?'Over the water, hold your pinch to scatter it.':'Over the water, hold the right trigger to scatter it.')}
+function returnFood(){foodHeld=false;foodTin.position.copy(FOOD_HOME);foodTin.rotation.set(0,0,0);tick(FOOD_HOME,900,.12,.08,0,2)}
+function updateFood(dt,t){
+  for(const f of flakes)if(f.alive){f.t+=dt;f.m.position.x+=Math.sin(t*.7+f.t)*dt*.01;if(f.t>40){f.alive=false;f.m.visible=false}}
+  if(!foodHeld){FOOD.copy(FOOD_HOME);return}
+  foodHeldT+=dt;const bp=rTip&&rTip.distanceTo(foodTin.position)<.8?rTip:null;
+  if(!bp){if((foodLost+=dt)>2)returnFood();return}
+  foodLost=0;foodTin.position.copy(bp);foodTin.position.y-=.04;FOOD.copy(bp);
+  const over=inPond(bp.x,bp.z)&&bp.y<WATER_Y+1.4;
+  foodTin.rotation.z+=((over?2.1:0)-foodTin.rotation.z)*Math.min(1,dt*8);
+  if(over&&rightDown&&(sprinkleT-=dt)<=0){sprinkleT=.3;dropFlakes(bp.x,bp.z,3);buzzSrc(rSrc,.12,30)}
+  if(foodHeldT>90)returnFood()}
+
+/* ---------- the spring: a bamboo pipe (kakei) stopped with a wooden plug, feeding a shishi-odoshi ---------- */
+const SRC=V3(7.35,1.0,-6.45),SPOUT=V3(5.86,.84,-4.72),SO_P=V3(6.05,.42,-4.94),SO_D=V3(-.664,0,.747);
+{const b=new Baker(),d=SPOUT.clone().sub(SRC),L=d.length();
+  b.add(new THREE.CylinderGeometry(.042,.042,L,10),M.bamboo,SRC.clone().addScaledVector(d,.5),new THREE.Euler().setFromQuaternion(new THREE.Quaternion().setFromUnitVectors(Yax,d.clone().normalize())));
+  for(const t of [.3,.75]){const p=SRC.clone().addScaledVector(d,t),side=V3(-d.z,0,d.x).normalize();
+    for(const s of [-1,1]){const foot=p.clone().addScaledVector(side,s*.32).setY(groundBase(p.x+side.x*s*.32,p.z+side.z*s*.32)),top=p.clone().addScaledVector(side,-s*.06).setY(p.y+.08);limb(b,M.bambooDry,foot,top,.022,.02)}}
+  const st=new THREE.Mesh(ROCK_GEOS[3],M.stone);st.position.copy(SRC).setY(groundBase(SRC.x,SRC.z)+.2);st.scale.set(.42,.5,.38);b.addMesh(st);
+  for(const s of [-1,1]){const p=SO_P.clone().add(V3(SO_D.z*s*.08,0,-SO_D.x*s*.08)),foot=p.clone().setY(-.05);limb(b,M.bambooDry,foot,p.clone().setY(.5),.025,.022)}
+  const knock=new THREE.Mesh(ROCK_GEOS[4],M.stoneDark);knock.position.copy(SO_P).addScaledVector(SO_D,-.36).setY(.02);knock.scale.set(.16,.12,.15);b.addMesh(knock);
+  b.bake()}
+const plug=cyl(.036,.03,.07,0,0,0,M.woodMid,10);plug.position.copy(SPOUT).addScaledVector(SPOUT.clone().sub(SRC).normalize(),.02);plug.quaternion.setFromUnitVectors(Yax,SPOUT.clone().sub(SRC).normalize());
+const soG=group(SO_P.x,SO_P.y,SO_P.z,Math.atan2(-SO_D.z,SO_D.x));
+const soTube=group(0,0,0,0,soG);
+{const t=cyl(.045,.045,.8,.05,0,0,M.bamboo,12,soTube);t.rotation.z=Math.PI/2;cyl(.049,.049,.02,-.1,0,0,M.bambooDry,12,soTube).rotation.z=Math.PI/2;
+  const cap=new THREE.Mesh(new THREE.CircleGeometry(.045,12),M.bambooDry);cap.position.x=-.35;cap.rotation.y=-Math.PI/2;soTube.add(cap)}
+const waterLine=new THREE.MeshStandardMaterial({color:0xdcebf0,roughness:.05,transparent:true,opacity:.55,depthWrite:false});
+const stream=new THREE.Mesh(new THREE.CylinderGeometry(.008,.011,1,6).translate(0,-.5,0),waterLine);stream.visible=false;scene.add(stream);
+const pourStream=new THREE.Mesh(new THREE.CylinderGeometry(.012,.02,1,6).translate(0,-.5,0),waterLine);pourStream.visible=false;scene.add(pourStream);
+let waterOn=false,flowT=0,soAng=.42,soVel=0,soFill=0,soPhase='fill',soPourT=0,plugFall=0;
+const SO_REST=.42,SO_TIP=-.62,_mouth=new THREE.Vector3();
+function mouthWorld(out){return soTube.localToWorld(out.set(.45,.02,0))}
+function openSpring(){if(waterOn)return;waterOn=true;plugFall=.001;startAudio();lastTouchAt=performance.now();
+  if(!realSnd('water_wake',SPOUT))swish(SPOUT,1900,700,.2,1.2);setTimeout(()=>realSnd('basin_fill',SPOUT),900);
+  ripple(POND.x,POND.z,1.2,3);hideHint()}
+function shishiKnock(){const P=soG.localToWorld(V3(-.36,0,0));hollowKnock(P);
+  if(rSrc&&rTip&&rTip.distanceTo(P)<4)buzzSrc(rSrc,.08,20)}
+function updateSpring(dt,t){
+  flowT+=((waterOn?1:0)-flowT)*Math.min(1,dt*.6);
+  if(plugFall>0&&plugFall<2){plugFall+=dt;plug.position.y=Math.max(.02,plug.position.y-dt*plugFall*2.2);plug.rotation.x+=dt*4;if(plug.position.y<=.021&&plugFall<1.9){plugFall=2;tick(plug.position,500,.15,.06,0,1)}}
+  const m=mouthWorld(_mouth);
+  stream.visible=flowT>.05;if(stream.visible){stream.position.copy(SPOUT);stream.scale.set(flowT,Math.max(.02,SPOUT.y-m.y-.01),flowT);if(Math.random()<dt*14*flowT)puff(m.clone().add(V3(0,.04,0)),'#e8f2f4',.02,.5,.05,.4,.5)}
+  // fill, tip and pour, swing back and knock on the stone
+  if(soPhase==='fill'){soFill=Math.min(1,soFill+dt*flowT/5.5);const target=SO_REST-soFill*.22;soAng+=(target-soAng)*Math.min(1,dt*4);if(soFill>=1)soPhase='tip'}
+  else if(soPhase==='tip'){soVel-=dt*9;soAng+=soVel*dt;if(soAng<=SO_TIP){soAng=SO_TIP;soVel=0;soPhase='pour';soPourT=0;splash(m.clone().setY(WATER_Y+.05),.2,.6)}}
+  else if(soPhase==='pour'){soPourT+=dt;soFill=Math.max(0,1-soPourT/.55);if(Math.random()<dt*20)ripple(m.x+rand(-.04,.04),m.z+rand(-.04,.04),.25,1.2);if(soPourT>.6){soPhase='back'}}
+  else if(soPhase==='back'){soVel+=dt*7;soAng+=soVel*dt;if(soAng>=SO_REST){soAng=SO_REST;soVel=0;soPhase='fill';soFill=0;shishiKnock()}}
+  soTube.rotation.z=soAng;
+  pourStream.visible=soPhase==='pour';if(pourStream.visible){pourStream.position.copy(m);pourStream.scale.set(1,Math.max(.02,m.y-WATER_Y),1)}
+  waterMat.normalScale.setScalar(lerp(.12,.3,flowT));WATER_N.offset.x=(t*.006*(1+flowT*2))%1;WATER_N.offset.y=(t*.004)%1;
+  waterMat.color.setRGB(lerp(.10,.13,flowT),lerp(.17,.24,flowT),lerp(.15,.21,flowT));
+  for(const f of floatLeaves){/* leaves drift a little when the water moves */}
+}
+
+/* ---------- revival: the garden starts tired, and comes back as it is tended ----------
+   A life map lies over the ground. Raked gravel, running water, lit lanterns, touched maples and ferns
+   grown by hand each feed it, and green creeps slowly outward from them. As the garden is tended the
+   whole of it greens a little too, so by nightfall nothing is left behind. */
+const LIFE_N=128,LIFE={x0:SITE.x-12,z0:SITE.z-12,size:24},LIFE_C=LIFE.size/LIFE_N;
+let lifeV=new Float32Array(LIFE_N*LIFE_N),lifeNext=new Float32Array(LIFE_N*LIFE_N);
+const lifeSrc=new Float32Array(LIFE_N*LIFE_N),lifeBytes=new Uint8Array(LIFE_N*LIFE_N);
+const lifeTex=new THREE.DataTexture(lifeBytes,LIFE_N,LIFE_N,THREE.RedFormat,THREE.UnsignedByteType);
+lifeTex.magFilter=lifeTex.minFilter=THREE.LinearFilter;lifeTex.needsUpdate=true;
+const lifeU={uLife:{value:lifeTex},uLifeBox:{value:new THREE.Vector3(LIFE.x0,LIFE.z0,1/LIFE.size)},uLifeFloor:{value:.08}};
+// tired moss is the same moss drained to straw; life brings its own colour back
+groundMesh.material.onBeforeCompile=s=>{Object.assign(s.uniforms,lifeU);
+  s.vertexShader=s.vertexShader.replace('#include <common>','#include <common>\nuniform vec3 uLifeBox;varying vec2 vLifeUv;')
+    .replace('#include <begin_vertex>','#include <begin_vertex>\nvLifeUv=((modelMatrix*vec4(transformed,1.)).xz-uLifeBox.xy)*uLifeBox.z;');
+  s.fragmentShader=s.fragmentShader.replace('#include <common>','#include <common>\nuniform sampler2D uLife;uniform float uLifeFloor;varying vec2 vLifeUv;')
+    .replace('#include <color_fragment>',`#include <color_fragment>
+  float life=smoothstep(0.,1.,max(texture2D(uLife,vLifeUv).r,uLifeFloor));
+  float lum=dot(diffuseColor.rgb,vec3(.3,.59,.11));
+  vec3 tired=lum*vec3(1.5,1.14,.62),alive=diffuseColor.rgb*vec3(.9,1.16,.8)*1.12;   // living moss a shade greener and brighter than the base
+  diffuseColor.rgb=mix(tired,alive,life);`)};
+groundMesh.material.needsUpdate=true;
+const lifeIdx=(x,z)=>{const i=Math.floor((x-LIFE.x0)/LIFE_C),j=Math.floor((z-LIFE.z0)/LIFE_C);return (i<0||j<0||i>=LIFE_N||j>=LIFE_N)?-1:j*LIFE_N+i};
+function seedLife(x,z,r,v){const k0=lifeIdx(x,z);if(k0<0)return;const i0=k0%LIFE_N,j0=(k0/LIFE_N)|0,n=Math.ceil(r/LIFE_C);
+  for(let dj=-n;dj<=n;dj++)for(let di=-n;di<=n;di++){const i=i0+di,j=j0+dj;if(i<0||j<0||i>=LIFE_N||j>=LIFE_N)continue;const d=Math.hypot(di,dj)*LIFE_C;if(d>r)continue;
+    const k=j*LIFE_N+i;lifeSrc[k]=Math.max(lifeSrc[k],v*(1-.35*d/r))}}
+const lifeHere=(x,z)=>{const k=lifeIdx(x,z);return k<0?0:Math.max(lifeV[k],lifeU.uLifeFloor.value)};
+// where water brings life: the pond's banks and the line of the spring down to it
+const BANK=[];for(let k=0;k<LIFE_N*LIFE_N;k++){const x=LIFE.x0+(k%LIFE_N+.5)*LIFE_C,z=LIFE.z0+((k/LIFE_N|0)+.5)*LIFE_C,q=pondQ(x,z);if(q>.92&&q<1.6)BANK.push(k)}
+for(let t=0;t<=1;t+=.04){const p=SRC.clone().lerp(SPOUT,t),k=lifeIdx(p.x,p.z);if(k>=0)BANK.push(k)}
+// each raked gravel cell feeds the life map where it lies
+const GR_LIFE=new Int32Array(CW*CH);for(let j=0;j<CH;j++)for(let i=0;i<CW;i++)GR_LIFE[j*CW+i]=lifeIdx(lerp(GRAVEL.x0,GRAVEL.x1,(i+.5)/CW),lerp(GRAVEL.z0,GRAVEL.z1,(j+.5)/CH));
+// green creeps from each fed cell to its neighbours, losing a little with each step
+function stepLife(){const N=LIFE_N;let sum=0;
+  for(let j=0;j<N;j++)for(let i=0;i<N;i++){const k=j*N+i,v=lifeV[k];
+    let m=Math.max(lifeSrc[k],.952*Math.max(i>0?lifeV[k-1]:0,i<N-1?lifeV[k+1]:0,j>0?lifeV[k-N]:0,j<N-1?lifeV[k+N]:0));
+    const nv=m>v?v+(m-v)*.07:v;lifeNext[k]=nv;sum+=nv;lifeBytes[k]=nv*255|0}
+  [lifeV,lifeNext]=[lifeNext,lifeV];lifeTex.needsUpdate=true;return sum/(N*N)}
+let lifeMean=0;
+
+/* ---------- leaf litter on the gravel, swept away by the rake ---------- */
+const LITTER=[];let litterCleared=0;
+{const N=240,im=IM(new THREE.PlaneGeometry(1,1).rotateX(-Math.PI/2),leafM,N),c=new THREE.Color();let n=0;
+  for(let k=0;k<4000&&n<N;k++){const x=rand(GRAVEL.x0+.1,GRAVEL.x1-.1),z=rand(GRAVEL.z0+.1,GRAVEL.z1-.1);if(onIsland(x,z,.12))continue;
+    const s=rand(.05,.085),p=V3(x,.032+rand(0,.004),z),q=new THREE.Quaternion().setFromEuler(new THREE.Euler(rand(-.12,.12),rand(0,6.3),rand(-.12,.12)));
+    im.setMatrixAt(n,new THREE.Matrix4().compose(p,q,V3(s,s,s)));im.setColorAt(n,c.setHSL(rand(.05,.09),rand(.35,.55),rand(.16,.28)));
+    const gi=Math.min(CW-1,Math.floor((x-GRAVEL.x0)/(GRAVEL.x1-GRAVEL.x0)*CW)),gj=Math.min(CH-1,Math.floor((z-GRAVEL.z0)/(GRAVEL.z1-GRAVEL.z0)*CH));
+    LITTER.push({im,i:n,p,q,s,ci:gj*CW+gi,v:1});n++}
+  im.count=n;im.receiveShadow=true;scene.add(im)}
+// the maple leaves that already lie on the gravel are swept up the same way
+{const m4=new THREE.Matrix4(),s=new THREE.Vector3();for(let i=0;i<fallenIM.count;i++){fallenIM.getMatrixAt(i,m4);const p=new THREE.Vector3(),q=new THREE.Quaternion();m4.decompose(p,q,s);if(!inGravel(p.x,p.z))continue;
+  const gi=Math.min(CW-1,Math.floor((p.x-GRAVEL.x0)/(GRAVEL.x1-GRAVEL.x0)*CW)),gj=Math.min(CH-1,Math.floor((p.z-GRAVEL.z0)/(GRAVEL.z1-GRAVEL.z0)*CH));LITTER.push({im:fallenIM,i,p,q,s:s.x,ci:gj*CW+gi,v:1})}}
+const _vm=new THREE.Matrix4(),_vs=new THREE.Vector3(),_vc=new THREE.Color();
+function sweepLitter(){let any=null;const dirty=new Set();
+  for(const L of LITTER){if(L.v<=0||covered[L.ci]!==1)continue;L.v=Math.max(0,L.v-.34);if(L.v===0){litterCleared++;any=L.p}
+    _vm.compose(L.p,L.q,_vs.setScalar(L.s*Math.max(L.v,1e-4)));L.im.setMatrixAt(L.i,_vm);dirty.add(L.im)}
+  for(const im of dirty)im.instanceMatrix.needsUpdate=true;
+  if(any&&Math.random()<.5)tick(any,rand(2600,3600),.025,.05,0,2)}
+
+/* ---------- the pond: still and clouded until the spring runs, then clear, with lilies opening ---------- */
+const MURK=new THREE.Color(0x3f3c27);let clarity=0;
+const FLOWER_GEO=(()=>{const parts=[],petal=new THREE.Shape();petal.moveTo(0,0);petal.quadraticCurveTo(.34,.36,0,1);petal.quadraticCurveTo(-.34,.36,0,0);
+  const pg=new THREE.ShapeGeometry(petal,6),tint=(g,c)=>{const n=g.attributes.position.count,a=new Float32Array(n*3),y=g.attributes.position;
+    for(let i=0;i<n;i++){const k=c(y.getY(i));a[i*3]=k.r;a[i*3+1]=k.g;a[i*3+2]=k.b}g.setAttribute('color',new THREE.BufferAttribute(a,3));return g};
+  const W=new THREE.Color('#f4eee8'),P=new THREE.Color('#e7a9b8'),Y=new THREE.Color('#e8c24a'),tmp=new THREE.Color();
+  const ring=(n,len,tilt,off,pink)=>{for(let k=0;k<n;k++){const g=pg.clone().scale(len*.5,len,1);tint(g,y=>tmp.copy(P).lerp(W,clamp(1-pink+y*.6/len,0,1)).clone());
+    g.rotateX(-Math.PI/2+tilt).rotateY(k*Math.PI*2/n+off);parts.push(g)}};
+  ring(8,1,.28,0,.45);ring(6,.72,.85,.4,.85);
+  const c=new THREE.SphereGeometry(.13,8,5).scale(1,.55,1).translate(0,.07,0);tint(c,()=>Y);parts.push(c);
+  return mergeGeometries(parts)})();
+const flowerM=new THREE.MeshStandardMaterial({vertexColors:true,side:THREE.DoubleSide,roughness:.6,emissive:0x2c2226});
+const FLOWERS=[];
+{const pads=LILY_PADS.filter(p=>p.s>.12).slice(0,8);const im=IM(FLOWER_GEO,flowerM,Math.max(1,pads.length));
+  pads.forEach((p,i)=>{FLOWERS.push({p:V3(p.x+rand(-.03,.03),WATER_Y+.012,p.z+rand(-.03,.03)),ry:rand(0,6.3),sz:rand(.12,.15),age:-1});im.setMatrixAt(i,new THREE.Matrix4().makeScale(0,0,0))});
+  im.count=pads.length;scene.add(im);var flowerIM=im}
+let bloomNext=0,bloomed=0;const _vq=new THREE.Quaternion(),_ve=new THREE.Euler();
+function updateFlowers(dt){if(clarity>.35&&bloomed<FLOWERS.length&&(bloomNext-=dt)<=0){const f=FLOWERS[bloomed++];f.age=0;bloomNext=rand(2.5,4.5);bloomSound(f.p)}
+  let dirty=false;for(let i=0;i<FLOWERS.length;i++){const f=FLOWERS[i];if(f.age<0||f.age>7)continue;f.age+=dt;dirty=true;
+    const bud=smooth(0,1.4,f.age),b=smooth(1.2,6.5,f.age);   // first a closed bud rises, then it opens flat
+    _vm.compose(f.p,_vq.setFromEuler(_ve.set(0,f.ry,0)),_vs.set(f.sz*bud*lerp(.32,1,b),f.sz*bud*lerp(1.9,1,b),f.sz*bud*lerp(.32,1,b)));flowerIM.setMatrixAt(i,_vm)}
+  if(dirty)flowerIM.instanceMatrix.needsUpdate=true}
+
+/* ---------- bamboo: pale and dry until the water returns ---------- */
+let bambooF=0;
+
+/* ---------- maples: faded and thin at first; tending the garden, or a touch, fills them with colour ---------- */
+const MV=MAPLES.map(()=>({v:.2,boost:0,shown:-1}));
+const MB=MAPLE_BASE.map(b=>{const hsl={};b.c.getHSL(hsl);return {...b,ord:Math.random(),dc:new THREE.Color().setHSL(.075,.3,hsl.l*.85)}});
+function setMaple(mi,v){const m=MAPLES[mi];for(let i=m.f0;i<m.f1;i++){const b=MB[i],f=clamp((.3+.75*v-b.ord)/.1,0,1);
+    _vm.compose(b.p,b.q,_vs.copy(b.s).multiplyScalar(Math.max(f,1e-4)));mapleIM.setMatrixAt(i,_vm);mapleIM.setColorAt(i,_vc.copy(b.dc).lerp(b.c,clamp(v,0,1)))}
+  const n=m.f1-m.f0;mapleIM.instanceMatrix.addUpdateRange(m.f0*16,n*16);mapleIM.instanceColor.addUpdateRange(m.f0*3,n*3);
+  mapleIM.instanceMatrix.needsUpdate=true;mapleIM.instanceColor.needsUpdate=true}
+MAPLES.forEach((m,i)=>setMaple(i,MV[i].v));
+function reviveMaple(m){const i=MAPLES.indexOf(m);if(i<0)return;MV[i].boost=Math.min(.8,MV[i].boost+.4);seedLife(m.x,m.z,1.3,.85)}
+
+/* ---------- ferns and moss cushions, grown by hand ---------- */
+const FERN_TEX=canvasTex(128,256,(x,w,h)=>{x.clearRect(0,0,w,h);x.lineCap='round';
+  const stem=t=>[w/2+Math.sin(t*2.2)*10*t,h-t*h*.96];
+  x.strokeStyle='#4d6a2c';x.lineWidth=3;x.beginPath();for(let t=0;t<=1;t+=.02){const [a,b]=stem(t);t?x.lineTo(a,b):x.moveTo(a,b)}x.stroke();
+  for(let k=1;k<26;k++){const t=k/26,[a,b]=stem(t),len=(1-t)*44+6;
+    for(const sd of [-1,1]){x.fillStyle=`hsl(${84+t*16},${48+t*14}%,${30+t*16}%)`;x.beginPath();x.ellipse(a+sd*len*.5,b-len*.12,len*.5,Math.max(2,len*.17),sd*-.35,0,6.283);x.fill()}}});
+const fernM=sway(new THREE.MeshStandardMaterial({map:FERN_TEX,alphaTest:.4,side:THREE.DoubleSide,roughness:.8}),.08,.6,1.3);
+// seven fronds arching out from the crown, each bent in two so it curves over
+const FERN_GEO=(()=>{const g=[];for(let k=0;k<7;k++){const lean=-.7-rand(0,.3),ry=k*Math.PI*2/7+rand(-.25,.25),len=rand(.8,1);
+  g.push(new THREE.PlaneGeometry(.42,.5*len).translate(0,.25*len,0).rotateX(lean).rotateY(ry));
+  const tip=new THREE.PlaneGeometry(.42,.5*len).translate(0,.25*len,0).rotateX(lean-.7);const base=new THREE.Vector3(0,.5*len,0).applyAxisAngle(new THREE.Vector3(1,0,0),lean);tip.translate(base.x,base.y,base.z).rotateY(ry);
+  // the upper half reuses the top of the frond picture
+  const uv=tip.attributes.uv;for(let i=0;i<uv.count;i++)uv.setY(i,.5+uv.getY(i)*.5);const uv0=g[g.length-1].attributes.uv;for(let i=0;i<uv0.count;i++)uv0.setY(i,uv0.getY(i)*.5);g.push(tip)}
+  return mergeGeometries(g)})();
+const FERN_MAX=160,fernIM=IM(FERN_GEO,fernM,FERN_MAX),mossIM=IM(new THREE.SphereGeometry(1,10,6),MAT(0x5c7d2e,.95),FERN_MAX);
+fernIM.count=mossIM.count=0;fernIM.castShadow=true;mossIM.receiveShadow=true;scene.add(fernIM);scene.add(mossIM);
+const FERNS=[];
+// where something may be grown: bare moss inside the fence, off the paths, gravel, water and buildings
+function canGrow(x,z){if(Math.hypot(x-SITE.x,z-SITE.z)>SITE.r-.4||inGravel(x,z,.15)||pondQ(x,z)<1.15||onBridge(x,z)||distPath(x,z)<.32)return false;
+  const [tl,tz]=teaLocal(x,z);if(teaPlatform(tl,tz)!==null||Math.abs(tl)<1.9&&Math.abs(tz)<1.9)return false;const b=gardenBlocked(x,z);return b===false}
+function plantFern(x,z){if(FERNS.length>=FERN_MAX||!canGrow(x,z))return false;for(const f of FERNS)if(Math.hypot(f.p.x-x,f.p.z-z)<.24)return false;
+  const p=V3(x,groundBase(x,z),z);FERNS.push({p,ry:rand(0,6.3),sz:rand(.32,.5),t:0});fernIM.count=mossIM.count=FERNS.length;seedLife(x,z,.9,1);growSound(p.clone().setY(p.y+.2));return true}
+// grow at the point, or else at the first free place in rings around it: holding still fills a small patch
+function plantNear(x,z){if(plantFern(x,z))return true;for(const r of [.28,.5])for(let k=0;k<9;k++){const a=k*2.2+rand(0,.5);if(plantFern(x+Math.cos(a)*r,z+Math.sin(a)*r))return true}return false}
+function updateFerns(dt){let dirty=false;
+  FERNS.forEach((f,i)=>{if(f.t>3)return;f.t+=dt;dirty=true;const g=smooth(0,2.6,f.t);
+    _vm.compose(f.p,_vq.setFromEuler(_ve.set(0,f.ry,0)),_vs.set(f.sz*(.25+.75*g),f.sz*g,f.sz*(.25+.75*g)));fernIM.setMatrixAt(i,_vm);
+    _vm.compose(f.p,_vq,_vs.set(f.sz*.55*g,f.sz*.16*g,f.sz*.5*g));mossIM.setMatrixAt(i,_vm)});
+  if(dirty){fernIM.instanceMatrix.needsUpdate=mossIM.instanceMatrix.needsUpdate=true}}
+
+/* ---------- the whole revival, run a few times a second ---------- */
+let reviveT=0,lifeFloorT=.08;
+function updateRevival(dt){
+  // the slow parts first: pond clearing, bamboo freshening, the garden's own floor of green
+  clarity+=((flowT>.5?1:0)-clarity)*Math.min(1,dt*.07);
+  waterMat.color.lerp(MURK,1-clarity);waterMat.opacity=lerp(.96,.8,clarity);
+  LILY_IM.material.color.setRGB(lerp(.8,1,clarity),lerp(.68,1,clarity),lerp(.42,1,clarity));
+  bambooF+=((flowT>.5?1:0)-bambooF)*Math.min(1,dt*.05);
+  culmM.color.setRGB(1,lerp(.9,1,bambooF),lerp(.58,1,bambooF));bLeafM.color.setRGB(lerp(1.05,1,bambooF),lerp(.86,1,bambooF),lerp(.5,1,bambooF));
+  const gp=gardenProgress();lifeFloorT=.08+.58*gp+(bellRung?.3:0);lifeU.uLifeFloor.value+=(lifeFloorT-lifeU.uLifeFloor.value)*Math.min(1,dt*.05);
+  updateFlowers(dt);updateFerns(dt);
+  if((reviveT-=dt)>0)return;const step=.2-reviveT;reviveT=.2;
+  // the maples fill a little at a time, a few times a second
+  for(let i=0;i<MAPLES.length;i++){const m=MV[i],want=clamp(.2+.55*gp+(bellRung?.2:0)+m.boost,0,1);m.v+=(want-m.v)*Math.min(1,step*.18);if(Math.abs(m.v-m.shown)>.02){m.shown=m.v;setMaple(i,m.v)}}
+  // the life map: feed it, then let it spread
+  for(let c=0;c<CW*CH;c++)if(covered[c]===1&&GR_LIFE[c]>=0)lifeSrc[GR_LIFE[c]]=Math.max(lifeSrc[GR_LIFE[c]],.95);
+  if(flowT>.5)for(const k of BANK)lifeSrc[k]=Math.max(lifeSrc[k],.9*flowT);
+  for(const L of LANTERNS)if(L.lit)seedLife(L.foot.x,L.foot.z,.9,.6);
+  lifeMean=stepLife();sweepLitter()}
+const OUTDOOR_TO=scene.children.length;
+
+/* ---------- the tea house (chashitsu): four and a half tatami, a sunken hearth, shoji open to the garden ---------- */
+const tea=group(TEA.x,0,TEA.z,TEA.ry);tea.name="tea house";
+const F=TEA.floor,IRORI={x:-.55,z:-.2},CUP_L=V3(-.1,F+.005,-.28),ZABU={x:.15,z:-.62};
+const L2W=(x,y,z)=>{tea.updateMatrixWorld(true);return tea.localToWorld(V3(x,y,z))};
+const TATAMI_TEX=canvasTex(768,768,(x,w)=>{const u=w/2.84,U=.91*u,o=(2.84-2.73)/2*u;x.fillStyle='#3b3a2c';x.fillRect(0,0,w,w);
+  const mat=(c0,r0,cw,rh,horiz)=>{const X=o+c0*U,Y=o+r0*U,W=cw*U,H=rh*U;x.fillStyle='#c9bb88';x.fillRect(X+1,Y+1,W-2,H-2);
+    x.strokeStyle='rgba(120,105,60,.35)';x.lineWidth=1;for(let k=4;k<(horiz?H:W);k+=4){x.beginPath();if(horiz){x.moveTo(X,Y+k);x.lineTo(X+W,Y+k)}else{x.moveTo(X+k,Y);x.lineTo(X+k,Y+H)}x.stroke()}
+    x.fillStyle='#252a22';const b=.028*u;if(horiz){x.fillRect(X,Y,W,b);x.fillRect(X,Y+H-b,W,b)}else{x.fillRect(X,Y,b,H);x.fillRect(X+W-b,Y,b,H)}};
+  mat(0,0,2,1,true);mat(2,0,1,2,false);mat(1,2,2,1,true);mat(0,1,1,2,false);mat(1,1,1,1,true);
+  // the hearth, cut into the floor: ash inside a lacquered frame
+  const hx=(IRORI.x+1.42)*u,hz=(IRORI.z+1.42)*u,hw=.36*u;x.fillStyle='#2a1d17';x.fillRect(hx-hw,hz-hw,hw*2,hw*2);x.fillStyle='#8d8a82';x.fillRect(hx-hw*.78,hz-hw*.78,hw*1.56,hw*1.56);
+  for(let k=0;k<300;k++){x.fillStyle=`rgba(${rand(90,170)|0},${rand(90,165)|0},${rand(85,160)|0},.5)`;x.fillRect(hx-hw*.78+Math.random()*hw*1.56,hz-hw*.78+Math.random()*hw*1.56,2,2)}});
+const SHOJI_TEX=canvasTex(256,512,(x,w,h)=>{x.fillStyle='#f3eee2';x.fillRect(0,0,w,h);for(let k=0;k<500;k++){x.fillStyle=`rgba(200,190,170,${rand(.05,.12)})`;x.fillRect(Math.random()*w,Math.random()*h,rand(2,8),1)}
+  x.fillStyle='#6a4f37';const kh=h*.17;x.fillRect(0,h-kh,w,kh);x.fillRect(0,0,w,10);x.fillRect(0,0,10,h);x.fillRect(w-10,0,10,h);
+  for(let i=1;i<3;i++)x.fillRect(i*w/3-2,0,4,h-kh);for(let j=1;j<6;j++)x.fillRect(0,j*(h-kh)/6-2,w,4)});
+const ENSO_TEX=canvasTex(256,640,(x,w,h)=>{x.fillStyle='#5b5f61';x.fillRect(0,0,w,h);x.fillStyle='#c8b994';x.fillRect(14,70,w-28,h-140);x.fillStyle='#efe6d1';x.fillRect(24,96,w-48,h-192);
+  x.fillStyle='#3c3d3e';x.fillRect(0,0,w,18);x.fillRect(0,h-26,w,26);
+  const cx=w/2,cy=h*.44,R=76;x.lineCap='round';for(let k=0;k<26;k++){x.strokeStyle=`rgba(24,22,20,${rand(.25,.5)})`;x.lineWidth=rand(4,14)*(1-k/40);
+    x.beginPath();const a0=-1.25+rand(-.05,.05),a1=a0+5.65+rand(-.1,.05);for(let a=a0;a<=a1;a+=.05){const rr=R+Math.sin(a*3+k)*1.8+rand(-1.2,1.2);x.lineTo(cx+Math.cos(a)*rr,cy+Math.sin(a)*rr)}x.stroke()}
+  x.fillStyle='#b23a2a';x.fillRect(cx+34,cy+118,20,20)});
+const PLANK_TEX=canvasTex(256,256,(x,w,h)=>{for(let i=0;i<8;i++){const v=200+Math.random()*30|0;x.fillStyle=`rgb(${v},${v-28},${v-62})`;x.fillRect(0,i*32,w,32);x.fillStyle='rgba(80,60,40,.5)';x.fillRect(0,i*32,w,2);
+  for(let k=0;k<30;k++){x.fillStyle=`rgba(120,90,60,${rand(.05,.15)})`;x.fillRect(Math.random()*w,i*32+Math.random()*30,rand(20,80),1)}}});
+PLANK_TEX.wrapS=PLANK_TEX.wrapT=THREE.RepeatWrapping;
+const shojiM=new THREE.MeshStandardMaterial({map:SHOJI_TEX,roughness:.92,emissive:0xffc27a,emissiveMap:SHOJI_TEX,emissiveIntensity:0});
+{const b=new Baker();
+  b.add(new THREE.BoxGeometry(3.0,.4,3.0),M.woodDark,V3(0,F-.2,0));
+  for(const sx of [-1,1])for(const sz of [-1,1])b.add(new THREE.BoxGeometry(.24,.12,.24),M.granite,V3(sx*1.45,.03,sz*1.45));
+  const eng=MAT(0xffffff,.6,0,{map:PLANK_TEX});b.add(new THREE.BoxGeometry(3.56,.05,.82),eng,V3(0,.375,1.91));
+  for(const x of [-1.6,0,1.6])b.add(new THREE.BoxGeometry(.1,.35,.1),M.woodDark,V3(x,.175,2.2));
+  const post=new THREE.CylinderGeometry(.058,.062,2.2,10);
+  for(const [x,z] of [[-1.45,-1.45],[1.45,-1.45],[-1.45,1.45],[1.45,1.45],[0,-1.45],[-1.45,0],[1.45,0]])b.add(post,M.woodDark,V3(x,F+1.1,z));
+  for(const x of [-1.72,1.72])b.add(new THREE.CylinderGeometry(.055,.06,2.62,10),M.woodDark,V3(x,1.31,2.28));
+  for(const s of [-1,1]){b.add(new THREE.BoxGeometry(3.1,.14,.12),M.woodDark,V3(0,2.56,s*1.45));b.add(new THREE.BoxGeometry(.12,.14,3.1),M.woodDark,V3(s*1.45,2.56,0))}
+  b.add(new THREE.BoxGeometry(3.6,.12,.12),M.woodDark,V3(0,2.58,2.28));
+  // walls: dark wood below, plaster above
+  b.add(new THREE.BoxGeometry(2.9,.53,.05),M.woodMid,V3(0,F+.265,-1.47));b.add(new THREE.BoxGeometry(2.9,1.6,.06),M.plaster,V3(0,F+1.33,-1.47));
+  for(const s of [-1,1]){b.add(new THREE.BoxGeometry(.05,.53,2.9),M.woodMid,V3(s*1.47,F+.265,0));b.add(new THREE.BoxGeometry(.06,1.6,2.9),M.plaster,V3(s*1.47,F+1.33,0))}
+  b.add(new THREE.BoxGeometry(2.9,.24,.06),M.plaster,V3(0,2.44,1.47));b.add(new THREE.BoxGeometry(2.92,.06,.08),M.woodDark,V3(0,2.32,1.47));b.add(new THREE.BoxGeometry(2.92,.03,.1),M.woodDark,V3(0,F+.015,1.47));
+  // the alcove (tokonoma): a raised lacquer step, a natural post, a short hanging wall
+  b.add(new THREE.BoxGeometry(1.05,.12,.5),M.lacquer,V3(.875,F+.06,-1.2));b.add(new THREE.CylinderGeometry(.045,.05,2.14,9),M.woodLight,V3(.35,F+1.07,-.95));
+  b.add(new THREE.BoxGeometry(1.05,.28,.04),M.plaster,V3(.875,2.4,-.95));b.add(new THREE.BoxGeometry(1.05,.04,.05),M.woodLight,V3(.875,2.26,-.95));
+  // the hearth frame
+  for(const [dx,dz,w,d] of [[0,-.33,.72,.06],[0,.33,.72,.06],[-.33,0,.06,.6],[.33,0,.06,.6]])b.add(new THREE.BoxGeometry(w,.03,d),M.lacquer,V3(IRORI.x+dx,F+.012,IRORI.z+dz));
+  b.bake(tea)}
+{const t=new THREE.Mesh(new THREE.PlaneGeometry(2.84,2.84).rotateX(-Math.PI/2),new THREE.MeshStandardMaterial({map:TATAMI_TEX,roughness:.9}));t.position.y=F+.003;t.receiveShadow=true;tea.add(t);
+  const ceil=new THREE.Mesh(new THREE.PlaneGeometry(2.9,2.9).rotateX(Math.PI/2),MAT(0xffffff,.7,0,{map:PLANK_TEX}));ceil.position.y=2.5;tea.add(ceil);
+  const roof=new THREE.Mesh(roofGeo(4.5,5.0,.52,.2,18),M.tile);roof.position.set(0,2.62,.42);roof.castShadow=true;tea.add(roof);
+  const soffit=new THREE.Mesh(roofGeo(4.5,5.0,.52,.2,18),MAT(0x6d5440,.8,0,{side:THREE.BackSide}));soffit.position.set(0,2.575,.42);tea.add(soffit);
+  bx(.12,.1,.62,0,2.62+2.25*.52+.02,.42,M.tile,tea);
+  // a round window on the side wall, and a low one opposite
+  const disk=new THREE.Mesh(new THREE.CircleGeometry(.42,40),shojiM);disk.position.set(-1.438,1.5,.3);disk.rotation.y=Math.PI/2;tea.add(disk);
+  const ring=new THREE.Mesh(new THREE.TorusGeometry(.43,.025,8,48),M.woodDark);ring.position.copy(disk.position);ring.position.x+=.005;ring.rotation.y=Math.PI/2;tea.add(ring);
+  const low=new THREE.Mesh(new THREE.PlaneGeometry(.9,.5),shojiM);low.position.set(1.438,1.05,.55);low.rotation.y=-Math.PI/2;tea.add(low);
+  const scroll=new THREE.Mesh(new THREE.PlaneGeometry(.42,1.1),new THREE.MeshStandardMaterial({map:ENSO_TEX,roughness:.9}));scroll.position.set(.875,1.5,-1.435);tea.add(scroll);
+  const step=new THREE.Mesh(ROCK_GEOS[1],M.granite);step.position.set(0,.06,2.56);step.scale.set(.44,.15,.3);step.castShadow=true;tea.add(step);
+  for(const s of [-1,1]){bx(.09,.025,.22,s*.07,.205,2.56,M.woodLight,tea);bx(.005,.03,.005,s*.07,.225,2.6,M.rope,tea,false)}}
+// shoji: four panels; the middle two slide behind the outer ones
+const shoji=[-1.0875,-.3625,.3625,1.0875].map((x,i)=>{const m=bx(.725,1.9,.03,x,F+.95,(i===1||i===2)?1.43:1.475,shojiM,tea);return {m,x0:x,x1:i===1?-1.06:i===2?1.06:x}});
+let shojiOpen=0,shojiTarget=0;
+
+// the sunken hearth: charcoal under an iron kettle on a bamboo pot-hook
+const charM=MAT(0x141110,.95,0,{emissive:0xc8400e,emissiveIntensity:0});
+const hearth=group(IRORI.x,F+.01,IRORI.z,0,tea);
+for(let k=0;k<9;k++){const c=bx(rand(.04,.07),.025,rand(.03,.045),rand(-.11,.11),.015,rand(-.11,.11),charM,hearth,false);c.rotation.y=rand(0,3)}
+const fireLight=new THREE.PointLight(0xff8a3a,0,3.2,1.6);fireLight.position.set(0,.25,0);hearth.add(fireLight);
+const fireGlow=new THREE.Sprite(new THREE.SpriteMaterial({map:SOFT,color:0xff7a30,transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,opacity:0}));fireGlow.position.y=.08;fireGlow.scale.set(.5,.25,1);hearth.add(fireGlow);
+cyl(.016,.016,1.52,IRORI.x,F+1.32,IRORI.z,M.bambooDry,8,tea,false);
+bx(.24,.07,.03,IRORI.x,F+1.0,IRORI.z,M.woodMid,tea).rotation.y=.3;
+const KETTLE_HOME_L=V3(IRORI.x,F+.42,IRORI.z);
+const kettle=group(KETTLE_HOME_L.x,KETTLE_HOME_L.y,KETTLE_HOME_L.z,0,tea);
+{ball(.12,0,0,0,M.iron,kettle,1,.78,1);cyl(.055,.06,.03,0,.09,0,M.iron,14,kettle);ball(.018,0,.115,0,M.bronze,kettle);
+  const sp=cyl(.012,.02,.11,.135,.02,0,M.iron,8,kettle);sp.rotation.z=-1.0;
+  const h=new THREE.Mesh(new THREE.TorusGeometry(.1,.008,6,20,Math.PI),M.iron);h.position.y=.08;kettle.add(h)}
+const SPOUT_L=V3(.18,.06,0),KETTLE=new THREE.Vector3(),KSPOUT=new THREE.Vector3(),KETTLE_HOOK=L2W(KETTLE_HOME_L.x,KETTLE_HOME_L.y,KETTLE_HOME_L.z);
+// a tea bowl (chawan) on the tatami
+const bowlPts=[[0,0],[.035,0],[.04,.005],[.05,.012],[.062,.04],[.066,.072],[.06,.072],[.055,.04],[.04,.012],[0,.012]].map(([r,y])=>new THREE.Vector2(r,y));
+const chawan=new THREE.Mesh(new THREE.LatheGeometry(bowlPts,24),MAT(0x3e463c,.35));chawan.position.copy(CUP_L);chawan.castShadow=true;tea.add(chawan);
+const teaSurf=new THREE.Mesh(new THREE.CircleGeometry(.052,20).rotateX(-Math.PI/2),MAT(0x8c9a4a,.2));teaSurf.position.copy(CUP_L);teaSurf.visible=false;tea.add(teaSurf);
+const pourLine=new THREE.Mesh(new THREE.CylinderGeometry(.006,.008,1,6).translate(0,-.5,0),waterLine);pourLine.visible=false;tea.add(pourLine);
+// a cushion to kneel on, facing the open shoji
+const zabuton=bx(.56,.07,.6,ZABU.x,F+.035,ZABU.z,M.indigo,tea);
+// the alcove: a small bell bowl (rin) and a maple branch in a vase
+const rinBowl=new THREE.Mesh(new THREE.LatheGeometry([[0,0],[.045,0],[.065,.02],[.07,.05],[.064,.05],[.058,.022],[0,.006]].map(([r,y])=>new THREE.Vector2(r,y)),24),M.bronze);
+rinBowl.position.set(.62,F+.15,-1.2);tea.add(rinBowl);bx(.16,.03,.16,.62,F+.135,-1.2,MAT(0x7a2a2a,.9),tea,false);
+const ikebana=group(1.15,F+.12,-1.22,0,tea);
+{cyl(.045,.06,.2,0,.1,0,MAT(0x56604f,.3),16,ikebana);for(const [rz,ry,l] of [[.35,0,.5],[-.5,.8,.38],[.15,2.2,.3]]){const st=cyl(.005,.007,l,0,.2+l/2,0,M.bark,5,ikebana,false);st.rotation.set(0,ry,rz);st.position.x=-Math.sin(rz)*l/2;st.position.y=.2+Math.cos(rz)*l/2}
+  for(let k=0;k<7;k++){const lm=new THREE.Mesh(new THREE.PlaneGeometry(.07,.07),leafM.clone());lm.material.color.setHSL(...MAPLE_HUES[k%3]);lm.position.set(rand(-.2,.12),rand(.42,.68),rand(-.08,.08));lm.rotation.set(rand(-1,1),rand(0,3),rand(-1,1));ikebana.add(lm)}}
+// a paper floor lamp (andon)
+const andonG=group(1.1,F,.98,0,tea);
+for(const sx of [-1,1])for(const sz of [-1,1])bx(.02,.66,.02,sx*.12,.33,sz*.12,M.woodDark,andonG,false);
+const andonPaper=new THREE.MeshStandardMaterial({color:0xf1e7d0,roughness:.9,emissive:0xffbf70,emissiveIntensity:0,transparent:true,opacity:.92});
+bx(.22,.36,.22,0,.42,0,andonPaper,andonG,false);
+const andonLight=new THREE.PointLight(0xffbe78,0,4.2,1.5);andonLight.position.y=.42;andonG.add(andonLight);
+const teaFill=new THREE.PointLight(0xfff0dc,.5,5,1.2);teaFill.position.set(0,2.1,.2);tea.add(teaFill);
+// a glass wind bell (fūrin) under the eave, its paper strip catching the breeze
+const furinG=group(1.3,2.5,2.3,0,tea);
+{cyl(.002,.002,.08,0,-.04,0,M.rope,4,furinG,false);const gl=new THREE.Mesh(new THREE.SphereGeometry(.045,16,10,0,Math.PI*2,0,Math.PI/2),new THREE.MeshStandardMaterial({color:0xcfe6ea,roughness:.08,transparent:true,opacity:.6,side:THREE.DoubleSide}));gl.position.y=-.1;furinG.add(gl)}
+const furinStrip=group(0,-.12,0,0,furinG);cyl(.0015,.0015,.14,0,-.07,0,M.rope,4,furinStrip,false);bx(.035,.16,.002,0,-.22,0,MAT(0x3a5170,.9),furinStrip,false);
+// the cat, asleep on the veranda
+const cat=group(-1.05,.40,1.86,.4,tea);
+const catM=MAT(0xd8cfc2,1),catDark=MAT(0x6d6156,1);
+const catBody=ball(.12,0,.06,0,catM,cat,1.4,.65,1);
+const catHead=group(.15,.07,.04,0,cat);ball(.07,0,0,0,catM,catHead,1,.9,1);
+for(const z of [-.035,.035]){const e=new THREE.Mesh(new THREE.ConeGeometry(.022,.045,4),catDark);e.position.set(.01,.06,z);catHead.add(e)}
+const catTail=new THREE.Mesh(new THREE.TorusGeometry(.12,.022,8,20,Math.PI*1.1),catDark);catTail.rotation.set(Math.PI/2,0,Math.PI*.6);catTail.position.set(-.04,.02,0);cat.add(catTail);
+tea.updateMatrixWorld(true);
+const CUP=L2W(CUP_L.x,CUP_L.y+.05,CUP_L.z),SEAT=L2W(ZABU.x,F+.82,ZABU.z),SEAT_LOOK=L2W(ZABU.x,F+.7,6),STAND=L2W(.15,F,.25),ENGAWA=L2W(0,.4,1.95);
+const ZABU_P=L2W(ZABU.x,F+.1,ZABU.z),HEARTH=L2W(IRORI.x,F+.08,IRORI.z),RIN=L2W(.62,F+.2,-1.2),IKEBANA=L2W(1.15,F+.55,-1.22),ANDON=L2W(1.1,F+.45,.98);
+const SHOJI_OUT=L2W(0,F+.9,1.62),SHOJI_IN=L2W(0,F+.9,1.28),FURIN=new THREE.Vector3(),CAT=new THREE.Vector3();
+furinG.getWorldPosition(FURIN);FURIN.y-=.1;
+const inRoom=P=>{const [lx,lz]=teaLocal(P.x,P.z);return Math.abs(lx)<1.44&&Math.abs(lz)<1.44&&P.y>F-.25&&P.y<F+2.7};
+const ROOM_IN={x:1.12,z:1.12};
+
+/* ---------- a small sound kit, everything placed in space ---------- */
+let AC=null,master=null,muted=false,noiseBuf=null,ambBus=null,insideBus=null,playerInside=false,verbOut=null,verbRoom=null,RENDER=false,gravelB=null,chirpB=null;
+function outFor(P){return insideBus&&inRoom(P)?insideBus:master}
+// every placed sound also sends a little of itself into the space it is in: the walled garden, or the small tatami room
+function panAt(P,ref=.7,wet=.16){let pan;
+  if(RENDER){pan=AC.createGain();pan.gain.value=Math.min(1,ref/1.2)}   // offline listening: as heard from 1.2 m away
+  else{pan=AC.createPanner();pan.panningModel=DEV.hrtf?'HRTF':'equalpower';pan.distanceModel='inverse';pan.refDistance=ref;
+    if(pan.positionX){pan.positionX.value=P.x;pan.positionY.value=P.y;pan.positionZ.value=P.z}else pan.setPosition(P.x,P.y,P.z)}
+  pan.connect(outFor(P));const room=inRoom(P),v=room?verbRoom:verbOut;
+  if(v&&wet>0){const s=AC.createGain();s.gain.value=wet*(room?1.3:1);pan.connect(s).connect(v)}return pan}
+// a reverb tail made from noise: a few early reflections, then a diffuse fade that darkens as it dies
+function makeIR(secs,rt,dark,taps){const sr=AC.sampleRate,n=Math.floor(sr*secs),b=AC.createBuffer(2,n,sr);
+  for(let c=0;c<2;c++){const d=b.getChannelData(c);let lp=0;
+    for(let i=0;i<n;i++){const t=i/sr,k=Math.min(.96,dark*(.2+.8*t/secs));lp=lp*k+(Math.random()*2-1)*(1-k);d[i]=lp*Math.exp(-6.9*t/rt)*Math.min(1,t/.012)/(1-k+.05)}
+    for(const [at,a] of taps)d[Math.floor(sr*(at+(c?.0031:0)))]+=a*.02;
+    let e=0;for(let i=0;i<n;i++)e+=d[i]*d[i];const k=1/Math.sqrt(e);for(let i=0;i<n;i++)d[i]*=k}   // unit energy: the tail carries as much as it is sent
+  return b}
+function buildBuses(dest){
+  master=AC.createGain();master.gain.value=0;const lim=AC.createDynamicsCompressor();lim.threshold.value=-9;lim.knee.value=6;lim.ratio.value=12;lim.attack.value=.003;lim.release.value=.25;master.connect(lim).connect(dest);
+  insideBus=AC.createGain();insideBus.gain.value=.5;insideBus.connect(master);
+  verbOut=AC.createConvolver();verbOut.normalize=false;verbOut.buffer=makeIR(DEV.verb,DEV.verb*.69,.9,[[.021,.5],[.037,.35],[.058,.3],[.083,.2]]);verbOut.connect(master);
+  verbRoom=AC.createConvolver();verbRoom.normalize=false;verbRoom.buffer=makeIR(.9,.45,.75,[[.006,.6],[.011,.45],[.017,.35]]);verbRoom.connect(insideBus)}
+function nbuf(){return noiseBuf||(noiseBuf=(()=>{const b=AC.createBuffer(1,AC.sampleRate*2,AC.sampleRate),d=b.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1;return b})())}
+// gravel: thousands of tiny stone-on-stone clicks, each ringing at its own pitch, over the soft drag of the tines
+function gravelBuf(){if(gravelB)return gravelB;const sr=AC.sampleRate,n=sr*3,b=AC.createBuffer(1,n,sr),d=b.getChannelData(0);
+  for(let k=0;k<5200;k++){const at=Math.floor(Math.random()*n),f=rand(1400,7200),len=Math.floor(sr*rand(.001,.007)),amp=Math.pow(Math.random(),2.4),w=2*Math.PI*f/sr;
+    for(let i=0;i<len&&at+i<n;i++)d[at+i]+=Math.sin(w*i)*Math.exp(-5*i/len)*amp*(.4+Math.random()*.6)}
+  let lp=0,e=0;for(let i=0;i<n;i++){lp+=(Math.random()*2-1-lp)*.03;d[i]+=lp*.9;e+=d[i]*d[i]}
+  const k=.1/Math.sqrt(e/n);for(let i=0;i<n;i++)d[i]*=k;
+  return gravelB=b}
+const ok=()=>AC&&!muted;
+function tick(P,f,g,dur=.05,delay=0,q=2){if(!ok())return;const t=AC.currentTime+delay,c=AC.createBufferSource();c.buffer=nbuf();const bf=AC.createBiquadFilter();bf.type='bandpass';bf.frequency.value=f;bf.Q.value=q;
+  const cg=AC.createGain();cg.gain.setValueAtTime(0,t);cg.gain.linearRampToValueAtTime(g,t+.004);cg.gain.exponentialRampToValueAtTime(.001,t+dur);c.connect(bf).connect(cg).connect(panAt(P));c.start(t,Math.random()*1.5,dur+.05)}
+function tone(P,f,g,dur,type='sine',delay=0,f2=null,ref=.7){if(!ok())return;const t=AC.currentTime+delay,o=AC.createOscillator();o.type=type;o.frequency.setValueAtTime(f,t);if(f2)o.frequency.exponentialRampToValueAtTime(f2,t+dur);
+  const og=AC.createGain();og.gain.setValueAtTime(0,t);og.gain.linearRampToValueAtTime(g,t+.01);og.gain.exponentialRampToValueAtTime(.0008,t+dur);o.connect(og).connect(panAt(P,ref));o.start(t);o.stop(t+dur+.05)}
+function swish(P,f0,f1,g,dur,delay=0){if(!ok())return;const t=AC.currentTime+delay,s=AC.createBufferSource();s.buffer=nbuf();const bf=AC.createBiquadFilter();bf.type='bandpass';bf.Q.value=.9;
+  bf.frequency.setValueAtTime(f0,t);bf.frequency.exponentialRampToValueAtTime(f1,t+dur);const g2=AC.createGain();g2.gain.setValueAtTime(0,t);g2.gain.linearRampToValueAtTime(g,t+dur*.3);g2.gain.linearRampToValueAtTime(0,t+dur);
+  s.connect(bf).connect(g2).connect(panAt(P));s.start(t,Math.random(),dur+.1)}
+// building blocks: one ringing partial (optionally gliding), and one filtered burst of noise
+function partial(out,f,a,d,t,det=0,att=.006,f2=0){const o=AC.createOscillator();o.frequency.setValueAtTime(f+det,t);if(f2)o.frequency.exponentialRampToValueAtTime(f2+det,t+d*.5);
+  const g=AC.createGain();g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(a,t+att);g.gain.exponentialRampToValueAtTime(.0001,t+d);o.connect(g).connect(out);o.start(t);o.stop(t+d+.05)}
+// a struck body that rings at f: two copies a hair apart, so the ring swells and fades in slow beats
+function ringPair(out,f,a,d,t,beat,att=.003){partial(out,f,a*.5,d,t,-beat/2,att);partial(out,f,a*.5,d*.93,t,beat/2,att)}
+function noiseHit(out,type,f,q,a,d,t){const s=AC.createBufferSource();s.buffer=nbuf();const b=AC.createBiquadFilter();b.type=type;b.frequency.value=f;b.Q.value=q;
+  const g=AC.createGain();g.gain.setValueAtTime(a,t);g.gain.exponentialRampToValueAtTime(.001,t+d);s.connect(b).connect(g).connect(out);s.start(t,Math.random()*1.5,d+.05)}
+function bus(P,g,ref,wet){const o=AC.createGain();o.gain.value=g;o.connect(panAt(P,ref,wet));return o}
+// a recorded Satie sound when the scene is running; false means fall back to the built-in one
+function realSnd(n,P,text){if(!RENDER&&SA&&SAstarted&&!muted&&AC&&AC.state==='running'){try{SA.event(n,{x:P.x,y:P.y,z:P.z},text);return true}catch(e){}}return false}
+
+// the temple bell: the log's soft thud, a bright clang that dies within a second,
+// then the long hum whose partials beat slowly as they fade (naminari), and the hills answering
+function bonsho(P){if(!ok())return;const t=AC.currentTime+.01,out=bus(P,.5,3.5,.45),F=92;
+  for(const [m,a,d,b] of [[.5,.30,22,.45],[1,.46,16,.8],[1.21,.22,10,1.3],[1.53,.2,8,1.7],[2.05,.15,6,2.3],[2.47,.09,4.5,2.9],[3.06,.06,3,3.5]])ringPair(out,F*m,a,d,t,b,.012);
+  for(const [m,a,d] of [[4.13,.07,1.4],[5.37,.05,.9],[6.92,.035,.6],[8.6,.02,.4]])partial(out,F*m*(1+rand(-.004,.004)),a,d,t,0,.002);
+  noiseHit(out,'lowpass',320,.7,.5,.22,t);partial(out,58,.35,.35,t,0,.003);
+  const echo=AC.createDelay(2);echo.delayTime.value=.62;const el=AC.createBiquadFilter();el.type='lowpass';el.frequency.value=650;const eg=AC.createGain();eg.gain.value=.2;
+  out.connect(echo).connect(el).connect(eg).connect(panAt(V3(P.x-10,P.y+4,P.z-14),8,.6));setTimeout(()=>{try{echo.disconnect()}catch(e){}},26000)}
+// the shishi-odoshi: its hollow bamboo tube striking the stone, the dry "kon" every Japanese garden is known by
+function hollowKnock(P){if(!ok())return;const t=AC.currentTime,out=bus(P,.6,1.4,.25);
+  noiseHit(out,'bandpass',2600,1.5,.9,.025,t);
+  partial(out,790,.5,.17,t,0,.002,745);partial(out,1190,.17,.09,t,0,.002);partial(out,2040,.06,.05,t,0,.001);
+  partial(out,262,.34,.24,t,0,.004,248);noiseHit(out,'bandpass',790,9,.3,.2,t)}
+// water: one bubble ringing up in pitch as it closes, a single drop, a short spill
+function bubble(out,t,f,a){const o=AC.createOscillator();o.frequency.setValueAtTime(f,t);o.frequency.exponentialRampToValueAtTime(f*1.9,t+.04);
+  const g=AC.createGain();g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(a,t+.002);g.gain.exponentialRampToValueAtTime(.001,t+.055);o.connect(g).connect(out);o.start(t);o.stop(t+.07)}
+function drop(P,g=1,delay=0){if(!ok())return;const t=AC.currentTime+delay,out=bus(P,.2*g,.8,.3);bubble(out,t,rand(900,1400),1);noiseHit(out,'highpass',4000,.7,.25,.02,t)}
+function splash(P,g=.22,dur=.6){if(!ok())return;const t=AC.currentTime,out=bus(P,g,1,.25),s=AC.createBufferSource();s.buffer=nbuf();
+  const b=AC.createBiquadFilter();b.type='bandpass';b.frequency.setValueAtTime(800,t);b.frequency.linearRampToValueAtTime(1500,t+dur);b.Q.value=.6;
+  const e=AC.createGain();e.gain.setValueAtTime(0,t);e.gain.linearRampToValueAtTime(.55,t+.05);e.gain.setValueAtTime(.5,t+dur*.6);e.gain.exponentialRampToValueAtTime(.001,t+dur);
+  s.connect(b).connect(e).connect(out);s.start(t,Math.random(),dur+.1);for(let i=0;i<9;i++)bubble(out,t+rand(.02,dur),rand(450,1500),rand(.12,.35))}
+// the glass wind bell: the paper strip pulls the clapper against the rim, a bright tink, then a ring that shimmers as it fades
+function furinChime(P,vel=1){if(!ok())return;const t=AC.currentTime,out=bus(P,.1*vel,1.2,.22),hits=Math.random()<.45?2:1;
+  for(let h=0;h<hits;h++){const th=t+h*rand(.07,.16),a=h?.45:1,f=2350*(1+rand(-.003,.003));noiseHit(out,'highpass',5200,1,.5*a,.012,th);
+    for(const [m,am,d,b] of [[1,1,2.6,1.6],[2.27,.32,1.4,2.4],[3.86,.12,.7,3.1],[5.6,.05,.35,0]])ringPair(out,f*m,am*a,d,th,b,.002)}}
+// the rin: a brass bowl struck with a padded stick, one long singing tone that wavers as its partials beat
+function rinStrike(P){if(!ok())return;const t=AC.currentTime,out=bus(P,.17,.8,.3),f=rand(1030,1050);noiseHit(out,'bandpass',2400,1.2,.35,.02,t);partial(out,330,.12,.08,t,0,.002);
+  for(const [m,a,d,b] of [[1,1,9,1.1],[2.71,.42,5,2.3],[5.15,.16,2.4,3.4],[8.2,.06,1,0]])ringPair(out,f*m,a,d,t,b)}
+// a soft meow: a voice through vowel resonances moving from "mee" to "ow"
+function meow(P){if(!ok())return;const t=AC.currentTime,d=.55,o=AC.createOscillator();o.type='sawtooth';
+  o.frequency.setValueAtTime(470,t);o.frequency.linearRampToValueAtTime(720,t+.18);o.frequency.exponentialRampToValueAtTime(430,t+d);
+  const env=AC.createGain();env.gain.setValueAtTime(0,t);env.gain.linearRampToValueAtTime(.1,t+.06);env.gain.setValueAtTime(.1,t+.3);env.gain.exponentialRampToValueAtTime(.001,t+d);o.connect(env);const out=panAt(P,.5,.15);
+  for(const [f0,f1,f2,q,a] of [[420,950,620,5,1],[2300,1500,1000,7,.55],[3200,2600,2400,9,.2]]){const b=AC.createBiquadFilter();b.type='bandpass';b.Q.value=q;
+    b.frequency.setValueAtTime(f0,t);b.frequency.linearRampToValueAtTime(f1,t+.22);b.frequency.linearRampToValueAtTime(f2,t+d);const g=AC.createGain();g.gain.value=a*2.5;env.connect(b).connect(g).connect(out)}
+  o.start(t);o.stop(t+d+.05)}
+// a shoji on its wooden runners: a soft rumble of wood on wood, a breath of paper, and the frame tapping home
+function shojiSlide(P){if(!ok())return;const t=AC.currentTime,d=.7,out=bus(P,.6,.9,.2),s=AC.createBufferSource();s.buffer=gravelBuf();s.playbackRate.value=.28;
+  const lp=AC.createBiquadFilter();lp.type='lowpass';lp.frequency.value=1100;const e=AC.createGain();e.gain.setValueAtTime(0,t);e.gain.linearRampToValueAtTime(.55,t+.12);e.gain.setValueAtTime(.45,t+d-.15);e.gain.linearRampToValueAtTime(0,t+d);
+  s.connect(lp).connect(e).connect(out);s.start(t,rand(0,2),d+.1);swish(P,1600,1100,.04,d);partial(out,190,.25,.12,t+d,0,.003);noiseHit(out,'bandpass',1300,2,.2,.04,t+d)}
+// footsteps when Satie has none: grass, stepping stone or wood
+function footstep(P,s,delay=0){if(!ok())return;const t=AC.currentTime+delay,out=bus(P,.5,.6,.06);
+  if(s==='wood'){partial(out,120,.25,.12,t,0,.004);noiseHit(out,'bandpass',550,1.5,.25,.06,t)}
+  else if(s==='stone'){noiseHit(out,'bandpass',1500,2.5,.35,.035,t);partial(out,240,.1,.06,t,0,.002)}
+  else{noiseHit(out,'bandpass',2800,.8,.2,.12,t);noiseHit(out,'lowpass',200,.7,.3,.08,t)}}
+// suzumushi, the bell crickets of autumn nights: a clear high ring trilled fast, then a pause
+function chirpBuf(){if(chirpB)return chirpB;const sr=AC.sampleRate,len=.85,n=Math.floor(sr*len),b=AC.createBuffer(1,n,sr),d=b.getChannelData(0);let ph=0;
+  for(let i=0;i<n;i++){const t=i/sr;ph+=2*Math.PI*(4300+35*Math.sin(2*Math.PI*2.5*t))/sr;const env=Math.min(1,t/.05)*Math.min(1,(len-t)/.22),am=.5+.5*Math.sin(2*Math.PI*46*t);d[i]=Math.sin(ph)*env*am*am*am}
+  return chirpB=b}
+function chirp(P,g,delay=0){if(!ok())return;const s=AC.createBufferSource();s.buffer=chirpBuf();s.playbackRate.value=rand(.95,1.05);const e=AC.createGain();e.gain.value=g;s.connect(e).connect(panAt(P,1,.12));s.start(AC.currentTime+delay)}
+// the raked gravel and the simmering kettle are continuous voices, faded in and out as they play
+function rakeVoice(P){const s=AC.createBufferSource();s.buffer=gravelBuf();s.loop=true;const hp=AC.createBiquadFilter();hp.type='highpass';hp.frequency.value=650;const g=AC.createGain();g.gain.value=0;const pan=panAt(P,.9,.1);s.connect(hp).connect(g).connect(pan);s.start();return {s,g,pan}}
+// matsukaze, "wind in the pines": the iron kettle's low breathy song, with small bubbles rising under it
+function simmerVoice(P){const g=AC.createGain();g.gain.value=0;const pan=panAt(P,.6,.2);g.connect(pan);
+  const s=AC.createBufferSource();s.buffer=nbuf();s.loop=true;const b=AC.createBiquadFilter();b.type='bandpass';b.frequency.value=620;b.Q.value=1.4;
+  for(const [r,a] of [[.23,140],[.37,90]]){const l=AC.createOscillator(),lg=AC.createGain();l.frequency.value=r;lg.gain.value=a;l.connect(lg).connect(b.frequency);l.start()}
+  const h=AC.createBufferSource();h.buffer=nbuf();h.loop=true;const hb=AC.createBiquadFilter();hb.type='highpass';hb.frequency.value=3500;const hg=AC.createGain();hg.gain.value=.1;
+  s.connect(b).connect(g);h.connect(hb).connect(hg).connect(g);s.start(0,.3);h.start(0,1.1);return {g,pan}}
+// a water lily opening: a soft pair of tones from the garden's pentatonic, like a breath let out
+function bloomSound(P){if(!ok())return;const t=AC.currentTime,out=bus(P,.05,1,.35),f=[880,987.8,1174.7,1318.5][Math.floor(Math.random()*4)];
+  partial(out,f,.6,2.6,t,0,.25);partial(out,f*1.5,.32,2.2,t+.18,0,.25);partial(out,f*2,.1,1.2,t+.18,0,.2)}
+// something growing under your hand: a leafy rustle and a soft, low pluck, never the same note twice running
+const GROW_NOTES=[293.7,329.6,392,440,493.9,587.3];let growNote=0;
+function growSound(P){if(!ok())return;const t=AC.currentTime,out=bus(P,.07,.7,.25);noiseHit(out,'bandpass',2600,1.2,.3,.25,t);
+  growNote=(growNote+1+(Math.random()*3|0))%GROW_NOTES.length;const f=GROW_NOTES[growNote];
+  partial(out,f,.7,1.1,t+.04,0,.004);partial(out,f*2.01,.18,.5,t+.04,0,.003);partial(out,f*3.02,.06,.25,t+.04,0,.002)}
+// kajika, the river frog of Japanese summer evenings: a run of clear rising whistles that ends in a trill
+let frogB=null;
+function frogBuf(){if(frogB)return frogB;const sr=AC.sampleRate,notes=[[0,.11,1650,2150],[.2,.11,1700,2250],[.4,.12,1760,2320],[.62,.12,1820,2380],[.86,.55,2300,2520]],len=1.5,n=Math.floor(sr*len),b=AC.createBuffer(1,n,sr),d=b.getChannelData(0);
+  for(const [at,dur,f0,f1] of notes){let ph=0;const i0=Math.floor(at*sr),m=Math.floor(dur*sr),trill=dur>.3;
+    for(let i=0;i<m&&i0+i<n;i++){const u=i/m,f=f0+(f1-f0)*Math.sqrt(u);ph+=2*Math.PI*f/sr;const env=Math.min(1,u/.12)*Math.min(1,(1-u)/.25),am=trill?.55+.45*Math.sin(2*Math.PI*26*i/sr):1;d[i0+i]+=Math.sin(ph)*env*am}}
+  return frogB=b}
+function frogCall(P,g,delay=0){if(!ok())return;const s=AC.createBufferSource();s.buffer=frogBuf();s.playbackRate.value=rand(.93,1.07);const e=AC.createGain();e.gain.value=g;s.connect(e).connect(panAt(P,1.2,.3));s.start(AC.currentTime+delay)}
+function igniteSound(P,big=1){if(!ok())return;swish(P,3200,2600,.35*big,.18);
+  const t=AC.currentTime,s=AC.createBufferSource();s.buffer=nbuf();const l=AC.createBiquadFilter();l.type='lowpass';l.frequency.setValueAtTime(250,t+.12);l.frequency.exponentialRampToValueAtTime(1500,t+.45);
+  const g=AC.createGain();g.gain.setValueAtTime(0,t+.12);g.gain.linearRampToValueAtTime(.4*big,t+.3);g.gain.exponentialRampToValueAtTime(.01,t+1.1);s.connect(l).connect(g).connect(panAt(P));s.start(t+.12,.8,1.2);
+  for(let k=0;k<4;k++)tick(P,2600,.12,.03,.6+k*rand(.2,.5),3)}
+
+/* ---------- puffs: steam, smoke, spray ---------- */
+const puffs=[];for(let i=0;i<48;i++){const sp=new THREE.Sprite(new THREE.SpriteMaterial({map:SOFT,transparent:true,depthWrite:false,opacity:0}));sp.visible=false;scene.add(sp);puffs.push({sp,life:0})}
+let puffNext=0;
+function puff(p,col,size,grow,vy,dur,op){const q=puffs[puffNext];puffNext=(puffNext+1)%puffs.length;q.sp.position.copy(p);q.sp.material.color.set(col);q.sp.visible=true;q.life=1;q.dur=dur;q.size=size;q.grow=grow;q.op=op;q.v=V3(rand(-.05,.05),vy,rand(-.05,.05))}
+function updatePuffs(dt){for(const q of puffs){if(!q.sp.visible)continue;q.life-=dt/q.dur;if(q.life<=0){q.sp.visible=false;continue}q.sp.position.addScaledVector(q.v,dt);const k=1-q.life;q.sp.scale.setScalar(q.size*(1+q.grow*k*3));q.sp.material.opacity=q.op*Math.sin(Math.min(1,q.life)*Math.PI)}}
+
+/* ---------- things within reach: the right hand touches them with the trigger; a click does the same on a screen ---------- */
+const touchables=[];
+function touchable(getPos,r,fn,ok_=()=>true,name=''){touchables.push({getPos,r,fn,ok:ok_,name})}
+function clickTouchable(e){let best=null,bd=46;
+  for(const t of touchables){if(!t.ok())continue;const v=t.getPos().clone().project(camera);if(v.z>1)continue;
+    const d=Math.hypot((v.x+1)/2*innerWidth-e.clientX,(1-v.y)/2*innerHeight-e.clientY);if(d<bd){bd=d;best=t}}
+  if(best){lastTouchAt=performance.now();best.fn(null);return true}return false}
+
+/* ---------- where the visitor stands: steps and snap turns build one rigid offset ---------- */
+let seated=false,prevCam=null,baseRef=null,offY=0,seatAt=0,seatOK=0;
+const refM=new THREE.Matrix4(),_m4=new THREE.Matrix4(),_m4b=new THREE.Matrix4(),_rp=new THREE.Vector3(),_rq=new THREE.Quaternion(),_rs=new THREE.Vector3();
+function applyRef(){if(!baseRef)return;refM.decompose(_rp,_rq,_rs);renderer.xr.setReferenceSpace(baseRef.getOffsetReferenceSpace(new XRRigidTransform({x:_rp.x,y:_rp.y,z:_rp.z},{x:_rq.x,y:_rq.y,z:_rq.z,w:_rq.w})))}
+function shiftWorld(dx,dy,dz){refM.multiply(_m4.makeTranslation(dx,dy,dz));applyRef()}      // moves the visitor by (-dx,-dy,-dz)
+function snapTurn(th){tut.turned++;const H=new THREE.Vector3();renderer.xr.getCamera().getWorldPosition(H);
+  refM.multiply(_m4.makeTranslation(H.x,0,H.z)).multiply(_m4b.makeRotationY(-th)).multiply(_m4.makeTranslation(-H.x,0,-H.z));applyRef()}
+// kneel on the cushion facing the garden, or get up again
+function sitAt(spot,look){
+  if(performance.now()-seatAt<800)return;seatAt=performance.now();
+  startAudio();if(!seated){if(!realSnd('cushion_pat',ZABU_P))tick(ZABU_P,300,.2,.18,0,.8)}else tick(ZABU_P,420,.1,.12,0,1);
+  if(renderer.xr.isPresenting){const h=new THREE.Vector3();renderer.xr.getCamera().getWorldPosition(h);
+    const T=seated?STAND:spot,oy=offY;
+    if(!seated){const hb=h.y+offY,want=spot.y;offY=hb>want+.2?hb-want:0}else offY=0;
+    seated=!seated;walkV.set(0,0,0);seatOK=0;shiftWorld(h.x-T.x,offY-oy,h.z-T.z);
+    if(seated)showHint('Stay as long as you like.',act()==='pinch'?'Pinch at the cushion to stand.':'Push a stick, press A, or press the left trigger to stand.',8,null);return}
+  if(!seated){prevCam={p:camera.position.clone(),t:controls.target.clone()};camera.position.copy(spot);controls.target.copy(look);seated=true}
+  else{camera.position.copy(prevCam.p);controls.target.copy(prevCam.t);seated=false}
+  controls.update()}
+
+/* ---------- the stone lanterns ---------- */
+function toggleLantern(L){startAudio();L.lit=!L.lit;L.litT=0;
+  if(L.lit){if(!realSnd('lantern_light',L.fire))igniteSound(L.fire,.6);puff(L.fire,'#ffd9a0',.04,.8,.15,.7,.5)}
+  else{if(!realSnd('lantern_out',L.fire))swish(L.fire,1800,600,.12,.35);puff(L.fire.clone().add(V3(0,.06,0)),'#d8d0c4',.03,1.2,.12,1.5,.4)}}
+for(const L of LANTERNS)touchable(()=>L.fire,.26,()=>toggleLantern(L),()=>true,L.name);
+const litCount=()=>LANTERNS.filter(L=>L.lit).length;
+
+/* ---------- the bell: pull the rope; the log swings back, then into the bell ---------- */
+let bellRung=0,bellAnim=-1,bellSwing=0;
+function ringBell(){if(bellAnim>=0)return;bellAnim=0;startAudio();tick(ROPE,700,.1,.2,0,1)}
+function updateBell(dt,t){
+  if(bellAnim>=0){bellAnim+=dt;const a=bellAnim;
+    striker.position.x=a<.6?.32*smooth(0,.6,a):a<.78?.32*(1-smooth(.6,.78,a))-.02:-.02+.02*smooth(.78,1.6,a);
+    if(a>=.78&&a-dt<.78){bonsho(BELL_P);bellSwing=1;bellRung++;lastTouchAt=performance.now();buzzPattern(rSrc,[[0,.9,120],[180,.5,200],[480,.3,300],[900,.15,400],[1500,.08,500]]);for(let k=0;k<6;k++)puff(BELL_P.clone().add(V3(rand(-.3,.3),rand(-.3,.3),rand(-.3,.3))),'#d7ccb8',.03,.8,.02,1.2,.25)}
+    if(a>1.8){bellAnim=-1;striker.position.x=0}}
+  bellSwing=Math.max(0,bellSwing-dt*.12);bellPivot.rotation.z=.05*bellSwing*Math.sin(t*2.6);bellPivot.rotation.x=.02*bellSwing*Math.sin(t*2.1+1)}
+touchable(()=>ROPE,.22,ringBell,()=>bellAnim<0,'bell rope');
+
+/* ---------- the spring, the koi food, the maples ---------- */
+touchable(()=>plug.position,.2,openSpring,()=>!waterOn,'spring plug');
+touchable(()=>FOOD,.13,grabFood,()=>!foodHeld,'koi food');
+touchable(()=>FOOD_HOME,.16,returnFood,()=>foodHeld,'koi food spot');
+for(const m of MAPLES.filter(m=>inSite(m.x,m.z)))touchable(()=>m.touch,.3,()=>{startAudio();shakeMaple(m);if(!realSnd('leaf_rustle',m.touch))for(let i=0;i<4;i++)tick(m.touch,3500+Math.random()*1500,.08,.07,i*.06,1.2)},()=>true,'maple');
+
+touchable(()=>TSUKU.clone().setY(.35),.24,()=>{startAudio();basinT=0;const P=TSUKU.clone().setY(.3);if(!realSnd('drip_land',P,'water')){drop(P);drop(P,.5,rand(.2,.4))}},()=>true,'water basin');
+
+/* ---------- the tea house ---------- */
+function toggleShoji(){shojiTarget=1-shojiTarget;startAudio();lastTouchAt=performance.now();const P=L2W(0,F+.9,1.45);shojiSlide(P)}
+touchable(()=>SHOJI_OUT,.22,toggleShoji,()=>true,'shoji');
+touchable(()=>SHOJI_IN,.22,toggleShoji,()=>playerInside,'shoji');
+// the charcoal: lit by touch, burning down over about six real minutes
+let fireLit=false,fireT=0,fuel=0,crackleT=0;
+function touchHearth(){startAudio();
+  if(!fireLit||fuel<.08){fireLit=true;fireT=0;fuel=1;if(!realSnd('hearth_light',HEARTH))igniteSound(HEARTH,1.2);puff(HEARTH,'#ffb070',.04,.6,.2,.8,.6);return}
+  fuel=Math.min(1,fuel+.4);for(let i=0;i<5;i++)tick(HEARTH,1200+Math.random()*2400,.15,.04,i*.05,3);puff(HEARTH,'#ff9a50',.03,.6,.25,.9,.5)}
+touchable(()=>HEARTH,.3,touchHearth,()=>true,'hearth');
+// the kettle: heats over the charcoal, simmers, is lifted and poured into the bowl
+let kettleState='idle',kettleT=0,cupFill=0,teaWarm=0,steamT=0,kettleHeld=null,kettleLost=0,kettleHeldT=0,kettleQuietAt=0;
+function kettleClank(){startAudio();if(!realSnd('kettle_clank',KETTLE)){tick(KETTLE,900,.3,.12,0,6);tone(KETTLE,320,.07,.25,'triangle')}}
+function liftKettle(){kettleQuietAt=performance.now();kettleState='carried';kettleT=0;kettleClank();kettleHeld=renderer.xr.isPresenting?'vr':'mouse';if(kettleHeld==='vr')holdHint('You have the kettle.','Tip it over the tea bowl to pour.');kettleHeldT=0;kettleLost=0;if(kettleHeld==='mouse')startPour()}
+function hangKettle(){kettleQuietAt=performance.now();kettleHeld=null;kettle.position.copy(KETTLE_HOME_L);kettle.rotation.set(0,0,0);pourLine.visible=false;kettleClank()}
+function touchKettle(){
+  if(kettleState==='carried'){hangKettle();kettleState='boiled';kettleT=30;return}
+  if(kettleState==='pouring')return;
+  if(kettleState==='boiled'){liftKettle();return}
+  if(!fireLit||fuel<.08){touchHearth();return}
+  if(kettleState==='idle'){kettleState='heating';kettleT=0;kettleClank()}}
+function startPour(){const K=kettle.position,dx=CUP_L.x-K.x,dz=CUP_L.z-K.z,d=Math.hypot(dx,dz)||1;
+  kettleState='pouring';kettleT=0;kettle.position.set(CUP_L.x-dx/d*.16,CUP_L.y+.24,CUP_L.z-dz/d*.16);kettle.rotation.set(0,-Math.atan2(dz/d,dx/d),0);
+  if(!realSnd('tea_pour',CUP))swish(CUP,1700,800,.16,2.4)}
+touchable(()=>KETTLE,.17,touchKettle,()=>!(kettleState==='carried'&&kettleHeld==='vr'),'kettle');
+touchable(()=>KETTLE_HOOK,.22,()=>{hangKettle();kettleState='boiled';kettleT=30},()=>kettleState==='carried'&&kettleHeld==='vr','kettle hook');
+touchable(()=>CUP,.12,()=>{startAudio();if(cupFill<=.02){tick(CUP,3000,.12,.05,0,6);return}
+  if(!realSnd('tea_sip',CUP)){swish(CUP,900,500,.12,.5);tick(CUP,600,.1,.08,.5,2)}cupFill=Math.max(0,cupFill-.25)},()=>true,'tea bowl');
+const cushionFree=()=>kettleState!=='pouring'&&kettleState!=='carried'&&performance.now()-kettleQuietAt>1500;
+touchable(()=>ZABU_P,.26,()=>sitAt(SEAT,SEAT_LOOK),cushionFree,'cushion');
+let andonOn=false;
+touchable(()=>ANDON,.2,()=>{startAudio();andonOn=!andonOn;tick(ANDON,1600,.15,.04,0,4);if(andonOn&&!realSnd('lantern_light',ANDON))igniteSound(ANDON,.3)},()=>true,'paper lamp');
+touchable(()=>RIN,.15,()=>{startAudio();rinStrike(RIN);buzzSrc(rSrc,.2,60)},()=>true,'bell bowl');
+let ikeSway=0;
+touchable(()=>IKEBANA,.2,()=>{startAudio();ikeSway=1;if(!realSnd('leaf_rustle',IKEBANA))for(let i=0;i<4;i++)tick(IKEBANA,3500+Math.random()*1500,.06,.07,i*.06,1.2)},()=>true,'maple branch');
+let furinSwing=0;
+touchable(()=>FURIN,.18,()=>{startAudio();furinSwing=1;furinChime(FURIN,1);setTimeout(()=>furinChime(FURIN,.5),rand(250,500))},()=>true,'wind bell');
+// the cat purrs when stroked
+let purr=0,catEar=0,catWag=0,meowCD=0;
+function stroke(){startAudio();catEar=1;catWag=4;
+  if(meowCD<=0){meowCD=2.2;const MP=catHead.getWorldPosition(new THREE.Vector3());if(!realSnd('cat_meow',MP))meow(MP)}
+  if(!ok()||purr>0){purr=Math.max(purr,6);return}purr=6;
+  if(SA&&SAstarted){setTimeout(()=>realSnd('cat_purr',cat.getWorldPosition(new THREE.Vector3())),1400);return}
+  const P=cat.getWorldPosition(new THREE.Vector3()),t=AC.currentTime,s=AC.createBufferSource();s.buffer=nbuf();s.loop=true;
+  const lp=AC.createBiquadFilter();lp.type='lowpass';lp.frequency.value=260;const g=AC.createGain();g.gain.value=0;
+  const am=AC.createOscillator(),ag=AC.createGain();am.frequency.value=26;ag.gain.value=.22;am.connect(ag).connect(g.gain);
+  const env=AC.createGain();env.gain.setValueAtTime(0,t);env.gain.linearRampToValueAtTime(.9,t+.8);env.gain.setValueAtTime(.9,t+5);env.gain.linearRampToValueAtTime(0,t+6.5);
+  s.connect(lp).connect(g).connect(env).connect(panAt(P,.4));s.start(t);am.start(t);s.stop(t+6.7);am.stop(t+6.7)}
+touchable(()=>CAT,.22,stroke,()=>true,'cat');
+
+/* ---------- the rake: it comes to the right hand whenever it points at the gravel and holds the trigger ---------- */
+const RAKE_HOME=V3(GRAVEL.x1+.28,0,GRAVEL.z1+.22);
+cyl(.025,.03,.9,RAKE_HOME.x+.06,.45,RAKE_HOME.z,M.bambooDry,8);
+const rakeG=new THREE.Group();scene.add(rakeG);
+{const h=cyl(.014,.016,1.55,0,.8,0,M.woodLight,8,rakeG);bx(.34,.03,.04,0,.03,0,M.woodLight,rakeG);for(let k=-2;k<=2;k++)cyl(.008,.006,.06,k*.065,-.015,0,M.woodLight,6,rakeG,false);h.castShadow=true}
+const RAKE_REST_Q=new THREE.Quaternion().setFromEuler(new THREE.Euler(0,.4,-.32));
+rakeG.position.copy(RAKE_HOME).add(V3(-.2,.0,0));rakeG.quaternion.copy(RAKE_REST_Q);
+const rake={lastAt:0,on:false,prev:null,head:new THREE.Vector3(),speed:0,idle:9,lastFresh:0,dir:new THREE.Vector3(1,0,0)};
+const _rx=new THREE.Vector3(),_ry=new THREE.Vector3(),_rz=new THREE.Vector3(),_rm=new THREE.Matrix4(),_rq2=new THREE.Quaternion();
+// the head touches down at p; the handle reaches back toward the hand
+function rakeAt(p,hand,dt){
+  if(!inGravel(p.x,p.z,-.02)||onIsland(p.x,p.z,.08)){rake.prev=null;return 0}
+  let fresh=0;if(rake.prev&&rake.prev.distanceTo(p)<.6){fresh=rakeStroke(rake.prev.x,rake.prev.z,p.x,p.z);const d=p.clone().sub(rake.prev).setY(0);if(d.lengthSq()>1e-6)rake.dir.lerp(d.normalize(),.3).normalize();rake.speed=lerp(rake.speed,d.length()/Math.max(dt,1e-3),.3)}
+  else rake.speed*=.8;
+  rake.prev=(rake.prev||new THREE.Vector3()).copy(p);rake.on=true;rake.idle=0;rake.lastAt=performance.now();rake.head.copy(p);
+  _ry.copy(hand).sub(p);if(_ry.lengthSq()<.01)_ry.set(0,1,0);_ry.normalize();
+  _rx.set(-rake.dir.z,0,rake.dir.x);_rz.crossVectors(_rx,_ry).normalize();_rx.crossVectors(_ry,_rz).normalize();
+  _rm.makeBasis(_rx,_ry,_rz);rakeG.quaternion.slerp(_rq2.setFromRotationMatrix(_rm),Math.min(1,dt*18));rakeG.position.copy(p).setY(.05);
+  if(fresh>0)rake.lastFresh=performance.now();
+  return fresh}
+function updateRakeIdle(dt){const away=(performance.now()-(rake.lastAt||0))/1000;rake.idle=away;if(away>.25){rake.on=false;rake.prev=null;rake.speed*=Math.exp(-dt*8)}
+  if(rake.idle>1.2){rakeG.position.lerp(_rx.copy(RAKE_HOME).add(V3(-.2,0,0)),Math.min(1,dt*4));rakeG.quaternion.slerp(RAKE_REST_Q,Math.min(1,dt*4))}}
+
+/* ---------- VR pointing: the left hand steps you where it points; the right hand rakes, touches and calls the koi ---------- */
+const reticles=[0,1].map(()=>{const r=new THREE.Mesh(new THREE.RingGeometry(.13,.17,32).rotateX(-Math.PI/2),new THREE.MeshBasicMaterial({color:0xfff6e0,transparent:true,opacity:.7,depthWrite:false}));r.visible=false;scene.add(r);return r});
+const ctrls=[0,1].map(i=>{const c=renderer.xr.getController(i);scene.add(c);c.addEventListener('connected',e=>{c.userData.src=e.data});c.addEventListener('disconnected',()=>{c.userData.src=null});c.addEventListener('selectstart',()=>onPinch(c));c.addEventListener('selectend',()=>onRelease(c));return c});
+const _q=new THREE.Quaternion(),_ro=new THREE.Vector3(),_rd=new THREE.Vector3();
+function rayHit(c){
+  _ro.setFromMatrixPosition(c.matrixWorld);_rd.set(0,0,-1).applyQuaternion(_q.setFromRotationMatrix(c.matrixWorld));
+  if(_rd.y>-.08||_ro.lengthSq()===0)return null;
+  const below=t=>_ro.y+_rd.y*t<=groundH(_ro.x+_rd.x*t,_ro.z+_rd.z*t);let a=0;
+  for(let t=.1;t<=12;t+=.08){if(below(t)){let lo=a,hi=t;for(let k=0;k<6;k++){const m=(lo+hi)/2;if(below(m))hi=m;else lo=m}
+    const x=_ro.x+_rd.x*hi,z=_ro.z+_rd.z*hi;return new THREE.Vector3(x,groundH(x,z),z)}a=t}
+  return null}
+const onGravel=h=>inGravel(h.x,h.z,-.02)&&!onIsland(h.x,h.z,.05);
+const onWater=h=>inPond(h.x,h.z)&&!onBridge(h.x,h.z);
+let lastTouchAt=0,rTip=null,rSrc=null,rightDown=false;
+function handBusy(){return !!(kettleHeld==='vr'||foodHeld||hoverItem||performance.now()-lastTouchAt<700)}
+let hoverItem=null,hoverPrev=null;
+const hoverGlow=new THREE.Sprite(new THREE.SpriteMaterial({map:SOFT,color:0xfff2d0,transparent:true,opacity:0,depthWrite:false,depthTest:false,blending:THREE.AdditiveBlending,fog:false,toneMapped:false}));
+hoverGlow.renderOrder=21;hoverGlow.visible=false;scene.add(hoverGlow);
+function updateHover(t){hoverItem=null;
+  if(renderer.xr.isPresenting&&rTip){let bd=1e9;const holding=kettleHeld==='vr'||foodHeld;
+    for(const it of touchables){if(!it.ok()||(holding&&!/ (hook|spot)$/.test(it.name)))continue;const P=it.getPos(),d=P.distanceTo(rTip);if(d<it.r+.06&&d<bd){bd=d;hoverItem=it;hoverGlow.position.copy(P)}}}
+  if(hoverItem&&hoverItem!==hoverPrev)buzzSrc(rSrc,.08,12);hoverPrev=hoverItem;
+  hoverGlow.visible=!!hoverItem;if(hoverItem){hoverGlow.material.opacity=.45+.15*Math.sin(t*5);hoverGlow.scale.setScalar(.12)}}
+const presses=new Map();
+function onPinch(c){const src=c.userData.src;if(!renderer.xr.isPresenting||!src)return;startAudio();
+  if(src.handedness==='left'){if(seated){sitAt(STAND,SEAT_LOOK);buzzSrc(src,.3,30);presses.set(c,{t0:performance.now(),done:true});return}
+    presses.set(c,{t0:performance.now(),move:true,done:false});return}
+  rightDown=true;
+  if(hoverItem){const it=hoverItem;lastTouchAt=performance.now();it.fn(rTip);if(it.name==='cat')purrBuzzSrc(src);else buzzSrc(src,.45,35);presses.set(c,{t0:performance.now(),done:true});return}
+  if(kettleHeld==='vr'||foodHeld){presses.set(c,{t0:performance.now(),done:true});return}
+  if(seated)return;
+  presses.set(c,{t0:performance.now(),act:0,done:false})}
+let moveTipT=0;
+function onRelease(c){const src=c.userData.src;if(src&&src.handedness!=='left')rightDown=false;const st=presses.get(c);presses.delete(c);if(!st||st.done||seated||!renderer.xr.isPresenting)return;
+  if(!st.move){if(st.act<=0&&!tutorialOn()&&performance.now()-moveTipT>20000){moveTipT=performance.now();showHint('Move with your left hand.','Point it where you want to go and '+moveAct()+'.',6,null)}return}
+  const h=rayHit(c);if(h)stepTo(h,src)}
+// the right hand, held: rake where it points on the gravel, call the koi where it points on the water
+function updatePresses(dt){
+  for(const [c,st] of presses){if(st.done||st.move||!c.userData.src||playerInside)continue;
+    const h=rayHit(c);if(!h)continue;const src=c.userData.src;
+    if(onGravel(h)&&tutAllows('rake')){const fresh=rakeAt(h,_ro,dt);st.act+=dt;tut.raked+=fresh;if(rake.speed>.05)buzzSrc(src,Math.min(.22,.04+rake.speed*.12),22)}
+    else if(onWater(h)){attract.on=true;attract.p.set(h.x,WATER_Y,h.z);attract.t=.5;st.act+=dt;if(Math.random()<dt*2.5)ripple(h.x,h.z,.3,1.4);if(Math.random()<dt*3)buzzSrc(src,.05,15)}
+    // on bare moss, holding grows ferns and moss cushions where you point, a few each second
+    else if(tutAllows('rake')&&canGrow(h.x,h.z)){st.act+=dt;st.growT=(st.growT||0)+dt;if(st.growT>.4){st.growT=0;if(plantNear(h.x,h.z))buzzSrc(src,.12,30)}}}}
+
+/* ---------- where the visitor may go ---------- */
+function gardenBlocked(x,z){
+  if(onBridge(x,z))return false;
+  if(inPond(x,z))return 'pond';
+  if(inGravel(x,z,-.05))return 'gravel';
+  const [tl,tz]=teaLocal(x,z);
+  if(Math.abs(tl)<1.62&&Math.abs(tz)<1.62){if(Math.abs(tl)<ROOM_IN.x&&Math.abs(tz)<ROOM_IN.z)return false;if(shojiTarget>0&&Math.abs(tl)<.5&&tz>.7)return false;return 'tea'}
+  const [bl,bz]=bellLocal(x,z);if(Math.abs(bl)<.98&&Math.abs(bz)<.98)return 'bell';
+  for(const L of LANTERNS)if(Math.hypot(x-L.foot.x,z-L.foot.z)<.3)return 'lantern';
+  if(Math.hypot(x-TSUKU.x,z-TSUKU.z)<.36)return 'lantern';
+  return false}
+let blockT=0;
+function blockHint(why){if(performance.now()-blockT<9000)return;blockT=performance.now();
+  if(why==='gravel')showHint('The gravel is for raking.','Walk the stepping stones around it.',5,null);
+  else if(why==='pond')showHint('The pond is deep.','Cross by the long stone bridge.',5,null);
+  else if(why==='tea'&&!shojiTarget)showHint('The shoji is closed.','Slide it open at its middle edge.',6,cueShoji);
+  else if(why==='edge')showHint('The garden ends at the fence.','Turn back toward the pagoda.',5,null)}
+const _sl0=new THREE.Vector3(),_sl1=new THREE.Vector3(),_cue=new THREE.Vector3();
+// from inside the room: where a step toward h leaves it (null if it goes out through the open shoji)
+function roomExit(h){
+  const c=renderer.xr.getCamera();c.getWorldPosition(_sl0);tea.worldToLocal(_sl0);tea.worldToLocal(_sl1.copy(h));
+  const dx=_sl1.x-_sl0.x,dz=_sl1.z-_sl0.z;let k=1;
+  if(Math.abs(dx)>1e-6)k=Math.min(k,((dx>0?1.45:-1.45)-_sl0.x)/dx);
+  let kz=1;if(Math.abs(dz)>1e-6)kz=((dz>0?1.45:-1.45)-_sl0.z)/dz;
+  const viaFront=dz>0&&kz<=k,ex=_sl0.x+dx*kz;
+  if(viaFront&&shojiTarget>0&&Math.abs(ex)<.5)return null;
+  k=Math.max(0,Math.min(k,kz));
+  const l=V3(_sl0.x+dx*k,F,_sl0.z+dz*k);l.x=clamp(l.x,-ROOM_IN.x,ROOM_IN.x);l.z=clamp(l.z,-ROOM_IN.z,ROOM_IN.z);return tea.localToWorld(l)}
+function stepTo(h,src){
+  const no=why=>{tick(h,300,.05,.12,0,1);buzzSrc(src,.15,20);if(why)blockHint(why)};
+  if(playerInside&&!inRoom(_cue.set(h.x,F+1,h.z))){const e=roomExit(h);
+    if(e){renderer.xr.getCamera().getWorldPosition(_sl1);if(Math.hypot(e.x-_sl1.x,e.z-_sl1.z)<.25)return no();h.copy(e)}}
+  if(!inSite(h.x,h.z))return no('edge');
+  if(!playerInside&&inRoom(_cue.set(h.x,F+1,h.z))&&!shojiTarget)return no('tea');
+  if(inRoom(_cue.set(h.x,F+1,h.z))){const l=tea.worldToLocal(_cue.set(h.x,F,h.z));l.x=clamp(l.x,-ROOM_IN.x,ROOM_IN.x);l.z=clamp(l.z,-ROOM_IN.z,ROOM_IN.z);h.copy(tea.localToWorld(l))}
+  else{const why=gardenBlocked(h.x,h.z);if(why)return no(why)}
+  teleportTo(h);buzzSrc(src,.25,25)}
+function teleportTo(T){tut.stepped++;const h=new THREE.Vector3();renderer.xr.getCamera().getWorldPosition(h);shiftWorld(h.x-T.x,0,h.z-T.z);tick(T,600,.08,.2,0,.8)}
+const rayLines=[0,1].map(()=>{const g=new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(),new THREE.Vector3(0,0,-1)]);
+  const l=new THREE.Line(g,new THREE.LineBasicMaterial({color:0xfff6e0,transparent:true,opacity:.22,depthWrite:false,fog:false}));l.frustumCulled=false;l.visible=false;scene.add(l);return l});
+function updateReticles(){const busy=renderer.xr.isPresenting&&handBusy();ctrls.forEach((c,i)=>{const r=reticles[i],ln=rayLines[i];
+  const left=c.userData.src&&c.userData.src.handedness==='left',st=presses.get(c);
+  if(!renderer.xr.isPresenting||seated||(!left&&(busy||playerInside))){r.visible=ln.visible=false;return}
+  const h=rayHit(c);r.visible=ln.visible=!!h;if(!h)return;
+  const aim=left&&st&&st.move;r.scale.setScalar(aim?1.35:1);
+  const col=left?(aim?0xffe2a8:(gardenBlocked(h.x,h.z)&&!inRoom(_cue.set(h.x,F+1,h.z))?0x9a8f80:0xfff6e0)):onGravel(h)?0xeadcc0:onWater(h)?0x9fd6e8:0xcfd8d0;
+  r.position.copy(h);r.position.y+=.02;r.material.color.setHex(col);
+  const a=ln.geometry.attributes.position;a.setXYZ(0,_ro.x,_ro.y,_ro.z);a.setXYZ(1,h.x,h.y+.02,h.z);a.needsUpdate=true;ln.material.color.setHex(col)})}
+
+/* ---------- the guide: words fade in near your gaze, a soft glow marks what to reach for ---------- */
+const hintCv=document.createElement('canvas');hintCv.width=1152;hintCv.height=512;
+const hintTex=new THREE.CanvasTexture(hintCv);hintTex.colorSpace=THREE.SRGBColorSpace;
+const hintMesh=new THREE.Mesh(new THREE.PlaneGeometry(1.18,.525),new THREE.MeshBasicMaterial({map:hintTex,transparent:true,opacity:0,depthWrite:false,depthTest:false,fog:false,toneMapped:false}));
+// larger words on the lower-resolution Quest and Quest 2 screens
+hintMesh.scale.setScalar(DEV.text);
+hintMesh.renderOrder=20;hintMesh.visible=false;hintMesh.frustumCulled=false;scene.add(hintMesh);
+const cueGlow=new THREE.Sprite(new THREE.SpriteMaterial({map:SOFT,color:0xffe9bf,transparent:true,opacity:0,depthWrite:false,blending:THREE.AdditiveBlending,fog:false,toneMapped:false}));
+cueGlow.visible=false;cueGlow.renderOrder=19;scene.add(cueGlow);
+const _hp=new THREE.Vector3(),_hd=new THREE.Vector3(),_hw=new THREE.Vector3(),_ht=new THREE.Vector3();
+const ease=v=>{v=Math.max(0,Math.min(1,v));return v*v*(3-2*v)};
+let hint=null,hintAge=0,hintFollow=false,guideStep=0,guideIdle=0,xrAge=0,insideTip=0;
+const HF='"Zen Kaku Gothic New", "Hiragino Sans", "Segoe UI", sans-serif';
+document.fonts?.load(`500 60px ${HF}`).catch(()=>{});document.fonts?.load(`400 34px ${HF}`).catch(()=>{});
+// Text sits left-aligned on a soft ink wash. Lines fill to about 54 characters and are never squeezed;
+// if the last line would be one word or a scrap, the lines are evened out instead. Short joining words
+// ride with the word after them, so no line ends on "the" or "to". Type steps by 1.6, lines sit at 150%.
+// articles and prepositions travel with the word after them (joined before wrapping, with an ordinary space)
+const GLUE=new Set(['a','an','the','to','at','of','for','in','on','by','with','your','its']);
+// a few pairs that read as one thing are never split across lines
+const KEEP=['tea house','left hand','right hand','left trigger','right trigger','bell pavilion','koi food','paper lamp'];
+function tokens(text){for(const k of KEEP)text=text.split(k).join(k.replace(' ','\u0001'));const out=[];let carry='';for(const w0 of text.split(' ')){const w=w0.replace(/\u0001/g,' ');if(GLUE.has(w.toLowerCase())){carry+=w+' ';continue}out.push(carry+w);carry=''}if(carry)out.push(carry.trim());return out}
+function wrap(x,text,max){const words=tokens(text);
+  const greedy=w=>{const L=[];let cur='';for(const wd of words){const t=cur?cur+' '+wd:wd;if(cur&&x.measureText(t).width>w){L.push(cur);cur=wd}else cur=t}L.push(cur);return L};
+  let L=greedy(max);const last=L[L.length-1];
+  if(L.length>1&&(!/ /.test(last)||x.measureText(last).width<max*.3)){const n=L.length;let lo=max*.35,hi=max;for(let k=0;k<14;k++){const mid=(lo+hi)/2;if(greedy(mid).length>n)lo=mid;else hi=mid}L=greedy(hi)}
+  return L}
+const HT={font:`500 64px ${HF}`,lh:84},HB={font:`400 40px ${HF}`,lh:60},HC={font:`500 30px ${HF}`,lh:44};
+let lastHintArgs=null,hintLayout=null;
+function drawHint(a,b,c){lastHintArgs=[a,b,c];const x=hintCv.getContext('2d'),W=1152,H=512,MAX=1000,PAD=52;x.clearRect(0,0,W,H);x.textAlign='left';x.textBaseline='middle';
+  x.font=HT.font;const tl=wrap(x,a,MAX);let wm=Math.max(...tl.map(l=>x.measureText(l).width));
+  x.font=HB.font;const bl=b?wrap(x,b,MAX):[];for(const l of bl)wm=Math.max(wm,x.measureText(l).width);
+  x.font=HC.font;const cl=c?wrap(x,c,MAX):[];for(const l of cl)wm=Math.max(wm,x.measureText(l).width);
+  const g1=bl.length?14:0,g2=cl.length?12:0,h=tl.length*HT.lh+g1+bl.length*HB.lh+g2+cl.length*HC.lh;
+  hintLayout={lines:[...tl,...bl,...cl],widest:wm,max:MAX,blocks:[tl.length,bl.length,cl.length],fits:wm<=MAX&&h<=H-40};
+  // a soft wash of sumi ink behind the words, so they read against bright sky and busy leaves alike
+  const pw=Math.min(W-30,wm+PAD*2),ph=Math.min(H-30,h+52),px=(W-pw)/2,py=(H-ph)/2,tx=px+PAD;
+  x.save();x.shadowColor='rgba(22,20,17,.75)';x.shadowBlur=30;x.fillStyle='rgba(22,20,17,.6)';x.beginPath();x.roundRect(px,py,pw,ph,30);x.fill();x.restore();
+  let y=(H-h)/2;x.shadowColor='rgba(16,14,12,.6)';x.shadowBlur=6;
+  x.fillStyle='#f7f2e8';x.font=HT.font;for(const l of tl){x.fillText(l,tx,y+HT.lh/2);y+=HT.lh}y+=g1;
+  x.fillStyle='rgba(240,234,222,.94)';x.font=HB.font;for(const l of bl){x.fillText(l,tx,y+HB.lh/2);y+=HB.lh}y+=g2;
+  x.fillStyle='#cbd3a6';x.font=HC.font;for(const l of cl){x.fillText(l,tx,y+HC.lh/2);y+=HC.lh}
+  x.shadowBlur=0;hintTex.needsUpdate=true}
+// the panel's font may arrive after the first hint was drawn: draw it again once it has
+document.fonts?.addEventListener?.('loadingdone',()=>{if(lastHintArgs)drawHint(...lastHintArgs)});
+function headPose(){const c=renderer.xr.getCamera();c.getWorldPosition(_hp);c.getWorldDirection(_hd);_hd.y=0;if(_hd.lengthSq()<1e-4)_hd.set(0,0,-1);_hd.normalize()}
+function hintSpot(out){headPose();return out.copy(_hp).addScaledVector(_hd,1.6).setY(_hp.y-.2)}
+function showHint(a,b,dur=12,cue=null,c=''){window.__lastHint=[a,b,performance.now()];
+  drawHint(a,b,c);hintSpot(hintMesh.position);hintMesh.position.y-=.03;hint={dur,cue};hintAge=0;hintMesh.visible=true;guideIdle=0;cueGlow.visible=!!cue;cueGlow.material.opacity=0}
+function updateHint(dt,t){if(!hint)return;hintAge+=dt;const left=hint.dur-hintAge,k=ease(hintAge/1.8)*ease(left/2.2);
+  hintSpot(_hw);headPose();_ht.copy(hintMesh.position).sub(_hp).setY(0).normalize();
+  if(_ht.dot(_hd)<.82)hintFollow=true;else if(_ht.dot(_hd)>.97)hintFollow=false;
+  if(hintFollow)hintMesh.position.lerp(_hw,1-Math.exp(-dt*1.4));
+  hintMesh.position.y+=(_hw.y+.02*ease(hintAge/3)-hintMesh.position.y)*Math.min(1,dt*1.5);
+  hintMesh.lookAt(_hp.x,hintMesh.position.y,_hp.z);hintMesh.material.opacity=k*.95;
+  if(hint.cue&&hint.cue(_cue)){cueGlow.position.copy(_cue);const pulse=.5+.5*Math.sin(t*1.8);cueGlow.material.opacity=Math.min(1,ease(hintAge/2.5)*ease((left+4)/3))*(.35+.3*pulse);cueGlow.scale.setScalar(.32+.1*pulse)}
+  else cueGlow.material.opacity=0;
+  if(left<=-4){hint=null;hintMesh.visible=false;cueGlow.visible=false}else if(left<=0)hintMesh.material.opacity=0}
+function hideHint(){if(hint&&hint.dur-hintAge>2.2)hint.dur=hintAge+2.2}
+let actForce=null;   // the text audit sets this to lay out both wordings
+const act=()=>{if(actForce)return actForce;const se=renderer.xr.getSession();if(se)for(const src of se.inputSources)if(src.hand)return 'pinch';return 'press the right trigger'};
+const moveAct=()=>act()==='pinch'?'pinch with your left hand':'press the left trigger';
+const holdVerb=()=>act()==='pinch'?'hold your pinch':'hold the trigger';
+const angleTo=P=>{headPose();_ht.copy(P).sub(_hp).setY(0).normalize();return _ht.dot(_hd)};
+const cueGravel=o=>{headPose();const x=clamp(_hp.x+_hd.x*3,GRAVEL.x0+.4,GRAVEL.x1-.4),z=clamp(_hp.z+_hd.z*3,GRAVEL.z0+.4,GRAVEL.z1-.4);return o.set(x,.15,z)};
+const cuePlug=o=>o.copy(plug.position);
+const cueLantern=o=>{headPose();let best=null,bd=1e9;for(const L of LANTERNS)if(!L.lit){const d=L.fire.distanceTo(_hp);if(d<bd){bd=d;best=L}}return best?o.copy(best.fire):null};
+const cueBell=o=>o.copy(ROPE);
+const cueShoji=o=>o.copy(SHOJI_OUT);
+const cueInside=o=>o.copy(L2W(0,F+.08,.2));
+// while something is carried: what to do with it, and how to put it back
+function holdHint(what,how){if(!renderer.xr.isPresenting)return;const hands=act()==='pinch';
+  showHint(what,typeof how==='function'?how(hands):how,7,null,hands?'Pinch at its place to put it back.':'Press A, or the right trigger at its place, to put it back.')}
+const INSIDE=[
+  {ok:()=>!fireLit||fuel<.08,a:'The hearth is cold.',b:'Reach for the charcoal and % to light it.',cue:o=>o.copy(HEARTH)},
+  {ok:()=>fireLit&&kettleState==='idle',a:'The kettle hangs over the charcoal.',b:'Reach for it and % to set it heating. When it sings, lift it and pour.',cue:o=>o.copy(KETTLE)},
+  {ok:()=>kettleState==='boiled',a:'The water is ready.',b:'Reach for the kettle, % to lift it, and tip it over the bowl.',cue:o=>o.copy(KETTLE)},
+  {ok:()=>cupFill>.1,a:'The tea is poured.',b:'Reach for the bowl and % to sip.',cue:o=>o.copy(CUP)},
+  {ok:()=>!seated,a:'A cushion faces the garden.',b:'Reach for it and % to kneel.',cue:o=>o.copy(ZABU_P)},
+  {ok:()=>!andonOn&&night>.2,a:'It is getting dark.',b:'Reach for the paper lamp and %.',cue:o=>o.copy(ANDON)},
+  {ok:()=>true,a:'A small bell waits in the alcove.',b:'Reach for it and %.',cue:o=>o.copy(RIN)},
+  {ok:()=>seated,a:'Stay as long as you like.',b:()=>act()==='pinch'?'Pinch at the cushion to stand.':'Push a stick, press A, or press the left trigger to stand.',cue:null}];
+// the opening lesson: each control in turn; the next appears only once this one has been tried
+const tut={i:0,shown:-1,reset:-1,t:0,stepped:0,turned:0,walked:0,raked:0};
+const TUT=[
+  {id:'look',a:'Welcome to Niwa.',b:()=>'Look around. Take your time.',done:()=>tut.t>4.5},
+  {id:'step',a:'To move, point your left hand at the ground.',b:()=>act()==='pinch'?'Pinch with your left hand, then let go to step there.':'Press the left trigger, then let go to step there.',done:()=>tut.stepped>0},
+  {id:'turn',ctrl:1,a:'To turn, flick the right thumbstick.',b:()=>'Left or right, a little at a time.',done:()=>tut.turned>0},
+  {id:'walk',ctrl:1,a:'To walk, push the left thumbstick.',b:()=>'The edges of your view soften as you go.',done:()=>tut.walked>1},
+  {id:'rake',a:'The gravel remembers the wind.',b:()=>'Point your right hand at it and '+holdVerb()+' to rake.',cue:o=>cueGravel(o),done:()=>tut.raked>40}];
+const tutorialOn=()=>renderer.xr.isPresenting&&tut.i<TUT.length;
+const tutAllows=id=>!tutorialOn()||tut.i>=TUT.findIndex(s=>s.id===id);
+function lessonDone(){if(!ok())return;headPose();tone(_hp,659.3,.035,.5,'sine');tone(_hp,987.8,.03,.8,'sine',.14)}
+function runTutorial(dt){
+  if(tut.i>=TUT.length)return false;const hands=act()==='pinch',s=TUT[tut.i];
+  if(s.ctrl&&hands){tut.i++;return true}
+  if(tut.reset!==tut.i){tut.reset=tut.i;tut.t=0;tut.stepped=tut.turned=tut.walked=tut.raked=0}
+  if(tut.shown===tut.i&&!hint)tut.shown=-1;
+  if(tut.shown!==tut.i){if(hint&&hint.dur<1e5)return true;tut.shown=tut.i;const list=TUT.filter(x=>!(x.ctrl&&hands)),k=list.indexOf(s)+1;showHint(s.a,s.b(),1e6,s.cue||null,k+' of '+list.length);return true}
+  tut.t+=dt;if(tut.t>1&&s.done()){tut.i++;lessonDone();if(tut.i>=TUT.length){hideHint();guideStep=0}}
+  return true}
+let growTipT=0;
+const growText=()=>act()==='pinch'?'Point at bare moss and hold your pinch to help it grow.':'Point your right hand at bare moss and hold the trigger to help it grow.';
+function vrGuide(dt,t){
+  if(!renderer.xr.isPresenting){xrAge=0;guideStep=0;hint=null;hintMesh.visible=false;cueGlow.visible=false;return}
+  updateHint(dt,t);xrAge+=dt;if(xrAge<2)return;
+  if(runTutorial(dt))return;
+  if(guideStep===8)growTipT+=dt;
+  const want=raked<RAKE_GOAL?1:!waterOn?2:(FERNS.length<3&&growTipT<30)?8:litCount()<LANTERNS.length?3:!bellRung?4:!playerInside&&!shojiTarget?5:!playerInside?6:7;
+  guideIdle+=dt;
+  if(want!==guideStep){guideStep=want;
+    if(want===1)showHint('The gravel remembers the wind.','Point your right hand at it and '+holdVerb()+' to rake.',13,cueGravel,Math.round(raked/RAKE_GOAL*100)+'% of the way');
+    else if(want===2)showHint('The bamboo spring is stopped.','Reach for its wooden plug and '+act()+'.',13,cuePlug);
+    else if(want===8)showHint('The moss is waking.',growText(),13,null,'Each place you grow greens the moss around it.');
+    else if(want===3)showHint('Evening is coming.','Light the stone lanterns: reach for each and '+act()+'.',13,cueLantern,litCount()+' of '+LANTERNS.length+' lit');
+    else if(want===4)showHint('One bell to close the day.','At the bell pavilion, reach for the rope and '+act()+'.',13,cueBell);
+    else if(want===5)showHint(angleTo(SHOJI_OUT)<-.2?'Turn around. The tea house is waiting.':'The tea house is waiting.','Reach for the middle of the shoji and '+act()+' to slide it.',12,cueShoji);
+    else if(want===6)showHint('Come in.','Point your left hand inside and '+moveAct()+'.',11,cueInside);
+    else{insideTip=0;hideHint()}
+    return}
+  if(want===7){const quiet=(performance.now()-lastTouchAt)/1000;
+    if(!hint&&quiet>12&&guideIdle>14)for(let n=0;n<INSIDE.length;n++){const tip=INSIDE[(insideTip+n)%INSIDE.length];if(tip.ok()){insideTip=(insideTip+n+1)%INSIDE.length;showHint(tip.a,(typeof tip.b==='function'?tip.b():tip.b).replace('%',act()),10,tip.cue);break}}
+    return}
+  if(!hint&&guideIdle>26)guideStep=0}
+
+/* ---------- sound: a built-in bed under the Satie scene, plus the sounds Satie has no recording for yet ---------- */
+let trickleGain=null,trickPan=null,rakeV=null,simmerV=null,windGain=null,gust=0,gustT=4;
+// the crickets sit low in the moss around the edges of the garden
+const FROGS=[[-.95,.1],[.9,-.35],[.2,.95]].map(([u,v])=>({p:V3(POND.x+u*POND.rx,WATER_Y+.05,POND.z+v*POND.rz),t:rand(2,6)}));
+const CRICKETS=[.35,1.5,2.4,3.6,4.4,5.5].map(a=>({p:V3(SITE.x+Math.cos(a)*8.6,.05,SITE.z+Math.sin(a)*8.6),t:rand(0,3)}));
+function startAudio(){
+  if(muted)return;if(sndBtn.textContent!=='Sound off')sndBtn.textContent='Sound off';
+  startSatie();if(AC){AC.resume();return}
+  try{AC=new (window.AudioContext||window.webkitAudioContext)();buildBuses(AC.destination);master.gain.linearRampToValueAtTime(.8,AC.currentTime+4);
+    ambBus=AC.createGain();ambBus.gain.value=SA?0:1;ambBus.connect(master);
+    // wind: soft brown noise whose brightness drifts, with gusts that also stir the wind bell
+    const len=AC.sampleRate*6,buf=AC.createBuffer(1,len,AC.sampleRate),d=buf.getChannelData(0);let last=0;for(let i=0;i<len;i++){last=(last+.02*(Math.random()*2-1))/1.02;d[i]=last*3.2}
+    const src=AC.createBufferSource();src.buffer=buf;src.loop=true;const lp=AC.createBiquadFilter();lp.type='lowpass';lp.frequency.value=420;
+    const lfo=AC.createOscillator(),lg=AC.createGain();lfo.frequency.value=.06;lg.gain.value=220;lfo.connect(lg).connect(lp.frequency);
+    windGain=AC.createGain();windGain.gain.value=.3;src.connect(lp).connect(windGain).connect(ambBus);src.start();lfo.start();
+    // leaves high in the maples, only in the gusts
+    {const l=AC.createBufferSource();l.buffer=nbuf();l.loop=true;const b=AC.createBiquadFilter();b.type='bandpass';b.frequency.value=5200;b.Q.value=.5;const g=AC.createGain();g.gain.value=0;l.connect(b).connect(g).connect(ambBus);l.start();windGain.leaves=g}
+    // the spring's trickle at the spout (only without Satie, which has a real brook recording)
+    {const s2=AC.createBufferSource();s2.buffer=nbuf();s2.loop=true;const b=AC.createBiquadFilter();b.type='bandpass';b.frequency.value=1900;b.Q.value=.7;trickleGain=AC.createGain();trickleGain.gain.value=0;
+      trickPan=panAt(SPOUT,1.2);trickPan.disconnect();trickPan.connect(ambBus);s2.connect(b).connect(trickleGain).connect(trickPan);s2.start()}
+    // the rake on gravel and the kettle's song have no recordings yet, so these always play
+    rakeV=rakeVoice(rakeG.position);simmerV=simmerVoice(KETTLE_HOOK);
+    // a quiet drone tuned to the garden's pentatonic, under everything
+    const pf=AC.createBiquadFilter();pf.type='lowpass';pf.frequency.value=650;const pg=AC.createGain();pg.gain.value=.03;pf.connect(pg).connect(ambBus);
+    [146.8,220,293.7,392].forEach(f=>{const o=AC.createOscillator();o.type='sine';o.frequency.value=f;o.detune.value=rand(-5,5);const g=AC.createGain();g.gain.value=.25;const t=AC.createOscillator(),tg=AC.createGain();t.frequency.value=rand(.04,.1);tg.gain.value=.2;t.connect(tg).connect(g.gain);o.connect(g).connect(pf);o.start();t.start()});
+  }catch(e){console.warn('audio',e);AC=null}}
+const setPos=(pan,P)=>{if(!pan)return;if(pan.positionX){pan.positionX.value=P.x;pan.positionY.value=P.y;pan.positionZ.value=P.z}else if(pan.setPosition)pan.setPosition(P.x,P.y,P.z)};
+let furinWind=6;
+function updateAmbience(dt){if(!AC||RENDER)return;const n=AC.currentTime;
+  trickleGain?.gain.setTargetAtTime(flowT*.35,n,.3);
+  // gusts come every so often: the wind swells, the leaves hiss, and the wind bell answers
+  if((gustT-=dt)<=0){gustT=rand(9,22);gust=1;furinWind=Math.min(furinWind,rand(.4,1.4))}gust=Math.max(0,gust-dt*.22);
+  if(windGain){windGain.gain.setTargetAtTime(.3+.22*gust,n,.8);windGain.leaves.gain.setTargetAtTime(.035*gust*gust,n,.6)}
+  if(rakeV){const on=rake.on&&rake.speed>.03;rakeV.g.gain.setTargetAtTime(on?Math.min(.3,.07+rake.speed*.28):0,n,on?.03:.08);rakeV.s.playbackRate.setTargetAtTime(.75+Math.min(1,rake.speed)*.5,n,.05);setPos(rakeV.pan,rake.head);
+    if(on&&Math.random()<dt*rake.speed*18)tick(rake.head,rand(2500,5000),.06,.02,0,4)}
+  const simmering=kettleState==='boiled'||(kettleState==='heating'&&kettleT>4);
+  if(simmerV){simmerV.g.gain.setTargetAtTime(simmering?.2:0,n,.8);setPos(simmerV.pan,KETTLE);if(simmering&&Math.random()<dt*5)bubble(simmerV.pan,n+rand(0,.05),rand(300,700),.035)}
+  insideBus?.gain.setTargetAtTime(playerInside?1:(shojiOpen>.5?.75:.4),n,.3);
+  if((furinWind-=dt)<=0){furinWind=rand(6,16);furinSwing=Math.max(furinSwing,.35);furinChime(FURIN,rand(.25,.5))}
+  if(fireLit&&!SA&&(crackleT-=dt)<=0){crackleT=rand(.3,1.4);tick(HEARTH,2400+Math.random()*2400,.05*Math.min(1,fuel+.2),.02,0,3)}
+  // kajika frogs sing from the banks once the water runs and the evening comes
+  const fl=waterOn?smooth(.55,.85,dusk):0;for(const f of FROGS){if((f.t-=dt)>0)continue;f.t=rand(5,12);if(fl>.02)frogCall(f.p,.05*fl*(playerInside?.45:1))}
+  // bell crickets come out as the light goes
+  const nl=smooth(.45,.9,dusk);for(const c of CRICKETS){if((c.t-=dt)>0)continue;c.t=rand(1,2.6);if(nl>.02)chirp(c.p,.05*nl*(playerInside?.45:1))}}
+sndBtn.addEventListener('click',()=>{if(!AC&&!muted){startAudio();sndBtn.textContent='Sound off';return}
+  muted=!muted;if(AC)muted?AC.suspend():AC.resume();{const sc=SA?.engine?.audioContext;if(sc)muted?sc.suspend():sc.resume()}sndBtn.textContent=muted?'Sound on':'Sound off'});
+const camPos=new THREE.Vector3(),camQ=new THREE.Quaternion(),fwd=new THREE.Vector3(),upv=new THREE.Vector3();
+function updateListener(){if(!AC)return;const L=AC.listener;const cam=renderer.xr.isPresenting?renderer.xr.getCamera():camera;cam.getWorldPosition(camPos);cam.getWorldQuaternion(camQ);
+  fwd.set(0,0,-1).applyQuaternion(camQ);upv.set(0,1,0).applyQuaternion(camQ);
+  if(L.positionX){L.positionX.value=camPos.x;L.positionY.value=camPos.y;L.positionZ.value=camPos.z;L.forwardX.value=fwd.x;L.forwardY.value=fwd.y;L.forwardZ.value=fwd.z;L.upX.value=upv.x;L.upY.value=upv.y;L.upZ.value=upv.z}
+  else{L.setPosition(camPos.x,camPos.y,camPos.z);L.setOrientation(fwd.x,fwd.y,fwd.z,upv.x,upv.y,upv.z)}}
+
+/* ---------- footsteps and walking on a screen ---------- */
+const keys=new Set(),WALK_KEYS=['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'];
+addEventListener('keydown',e=>{if(WALK_KEYS.includes(e.code)){keys.add(e.code);e.preventDefault();startAudio()}});
+addEventListener('keyup',e=>keys.delete(e.code));addEventListener('blur',()=>keys.clear());
+const pFwd=new THREE.Vector3(),pRight=new THREE.Vector3(),pMove=new THREE.Vector3(),feet=new THREE.Vector3(),lastFeet=new THREE.Vector3();
+let hasLast=false,stepAcc=0,moveSpeed=0;
+function surfaceAt(x,z){if(playerInside)return 'wood';const [tl,tz]=teaLocal(x,z);if(teaPlatform(tl,tz)!==null)return 'wood';if(onBridge(x,z)||onStone(x,z))return 'stone';return 'grass'}
+function updatePlayer(dt){
+  if(renderer.xr.isPresenting){const c=renderer.xr.getCamera();c.getWorldPosition(camPos);feet.set(camPos.x,0,camPos.z)}
+  else{camera.getWorldDirection(pFwd);pFwd.y=0;pFwd.normalize();pMove.set(0,0,0);pRight.set(-pFwd.z,0,pFwd.x);
+    if(keys.has('KeyW')||keys.has('ArrowUp'))pMove.add(pFwd);if(keys.has('KeyS')||keys.has('ArrowDown'))pMove.sub(pFwd);
+    if(keys.has('KeyD')||keys.has('ArrowRight'))pMove.add(pRight);if(keys.has('KeyA')||keys.has('ArrowLeft'))pMove.sub(pRight);
+    if(pMove.lengthSq()&&!seated){pMove.normalize().multiplyScalar(1.1*dt);const nx=camera.position.x+pMove.x,nz=camera.position.z+pMove.z;
+      if(Math.hypot(nx-SITE.x,nz-SITE.z)<SITE.r+3){camera.position.add(pMove);controls.target.add(pMove)}}
+    feet.set(camera.position.x,0,camera.position.z)}
+  if(hasLast){const d=Math.hypot(feet.x-lastFeet.x,feet.z-lastFeet.z),sp=d/Math.max(dt,1e-3);if(sp<3){moveSpeed=lerp(moveSpeed,Math.min(sp,2),.15);stepAcc+=d}
+    if(stepAcc>.42&&moveSpeed>.18){stepAcc=0;const s=surfaceAt(feet.x,feet.z);if(!SA?.step?.(s)&&!SA)footstep(feet,s)}}
+  lastFeet.copy(feet);hasLast=true}
+
+/* ---------- Satie: the garden's sound scene, built from the recordings made for Dry River ---------- */
+const GROVE=V3(SITE.x+Math.cos(2.65)*13,1,SITE.z+Math.sin(2.65)*13);
+const gardenProgress=()=>clamp(raked/RAKE_GOAL,0,1)*.4+(waterOn?.3:0)+litCount()/LANTERNS.length*.2+Math.min(1,FERNS.length/12)*.1;
+let lastHearth=-1;
+function updateSatie(){if(!SA)return;
+  SA.signalTarget('water_flow',flowT);SA.signalTarget('garden',gardenProgress(),{smoothS:.5});
+  // birds sing more as the garden is tended and hush as night falls; the insects take over at dusk
+  const day=1-smooth(.35,.85,dusk);SA.signalTarget('birds',Math.pow(gardenProgress(),1.2)*day,{smoothS:3});SA.signalTarget('insects',Math.max(.05+gardenProgress()*.55,smooth(.3,.8,dusk)),{smoothS:2});
+  const hv=fireLit&&fuel>.1&&playerInside?1:.5;if(hv!==lastHearth){lastHearth=hv;SA.signal('hearth',hv)}
+  SA.update(camera)}
+async function loadSatie(){
+  try{satieMods=await Promise.all([import('satie-runtime/three'),import('satie-runtime'),import('satie-runtime/badge')]);
+    credit=satieMods[2].badge({dev:false});credit.intro();if(AC&&AC.state==='running'&&!muted)startSatie();
+  }catch(e){console.info('Satie sound scene not available here, using the built-in sounds.',e?.message||e)}}
+async function loadSatieScene(){
+  const [{SatieScene},{SatieEngine}]=satieMods;const prev=statusEl.textContent;statusEl.textContent='Loading the sounds of the garden…';
+  try{const a=await SatieScene.load('./satie/scene.satie','./satie/samples.json',{seed:7,levelAnchorDb:46,engine:new SatieEngine({loopVoiceBudget:{maxRealVoices:16}})});
+    const anchor=(id,x,y,z)=>{const o=new THREE.Object3D();o.position.set(x,y,z);scene.add(o);o.updateMatrixWorld(true);a.bind(id,o,{anchor:'origin'})};
+    anchor('pond',POND.x,WATER_Y+.1,POND.z);anchor('spring',SPOUT.x,SPOUT.y,SPOUT.z);anchor('teahouse',TEA.x,1.4,TEA.z);anchor('bamboo',GROVE.x,GROVE.y,GROVE.z);
+    anchor('moss',SITE.x,.3,SITE.z);anchor('garden',(GRAVEL.x0+GRAVEL.x1)/2,.2,(GRAVEL.z0+GRAVEL.z1)/2);anchor('distant_pine',9.6,4,-11);
+    a.bind('player',camera,{anchor:'origin'});a.bindListener(camera);
+    a.signal('hearth',.5);lastHearth=.5;a.signal('birds',0);a.signal('insects',.05);
+    SA=a;window.__satie=a;if(ambBus)ambBus.gain.value=0;
+    if(a.bindWarnings?.length)console.warn('Satie bind warnings',a.bindWarnings);
+    if(!muted){SAstarted=true;await a.start()}
+    if(statusEl.textContent==='Loading the sounds of the garden…')statusEl.textContent=prev;
+  }catch(e){satieLoading=false;statusEl.textContent=prev;console.warn('Satie sounds could not load, using the built-in sounds.',e)}}
+loadSatie();
+
+/* ---------- the VR session ---------- */
+async function setupVR(){const ok_=navigator.xr&&await navigator.xr.isSessionSupported('immersive-vr').catch(()=>false);
+  if(!ok_){vrBtn.textContent='VR: open on a headset';statusEl.textContent='No VR on this device. To step inside, open '+location.host+' in the Browser on your Quest.';return}
+  vrBtn.disabled=false;vrBtn.textContent='Enter VR';statusEl.textContent='Press Enter VR to step inside.'+(DEV.label?' Tuned for '+DEV.label+'.':'')}
+function resetVR(){tut.i=0;tut.shown=-1;tut.reset=-1;offY=0;refM.identity();floorY=0;walkV.set(0,0,0);presses.clear();rightDown=false;seated=false}
+vrBtn.addEventListener('click',async()=>{if(renderer.xr.isPresenting){renderer.xr.getSession().end();return}
+  startAudio();if(!muted)sndBtn.textContent='Sound off';
+  try{const s=await navigator.xr.requestSession('immersive-vr',{optionalFeatures:['local-floor','hand-tracking']});
+    await renderer.xr.setSession(s);vrBtn.textContent='Exit VR';credit?.hide?.();baseRef=renderer.xr.getReferenceSpace();resetVR();loadControllerModels();
+    // the fastest refresh this headset offers up to its profile's rate: 90 Hz on Quest Pro, 3 and 3S, 72 Hz on Quest and Quest 2
+    if(s.updateTargetFrameRate&&s.supportedFrameRates){const r=[...s.supportedFrameRates].filter(f=>f<=DEV.hz);if(r.length)s.updateTargetFrameRate(Math.max(...r)).catch(()=>{})}
+    applyQuality();
+    s.addEventListener('visibilitychange',()=>{const c=SA?.engine?.audioContext;if(c)s.visibilityState==='hidden'?c.suspend():c.resume()});
+    s.addEventListener('end',()=>{SA?.engine?.audioContext?.resume();baseRef=null;resetVR();vrBtn.textContent='Enter VR'});
+  }catch(err){statusEl.textContent='The headset refused the VR session. Make sure the page is served over https.'}});
+setupVR();
+if(QS.has('vrtest'))window.__setupVR=setupVR;   // the emulator arrives after this check; it asks again
+
+/* ---------- haptics ---------- */
+const buzzCD=new Map();
+function buzzSrc(src,v,ms){const gp=src&&src.gamepad;if(!gp||!renderer.xr.isPresenting)return;const now=performance.now();if((buzzCD.get(src)||0)>now)return;buzzCD.set(src,now+Math.min(ms,60));v=clamp(v,0,1);
+  try{const h=gp.hapticActuators&&gp.hapticActuators[0];if(h&&h.pulse)h.pulse(v,ms);else if(gp.vibrationActuator&&gp.vibrationActuator.playEffect)gp.vibrationActuator.playEffect('dual-rumble',{duration:ms,strongMagnitude:v,weakMagnitude:v})}catch(e){}}
+function buzzPattern(src,steps){if(!src||!src.gamepad)return;for(const [at,v,ms] of steps)setTimeout(()=>{buzzCD.delete(src);buzzSrc(src,v,ms)},at)}
+function purrBuzzSrc(src){const st=[];for(let k=0;k<14;k++)st.push([k*105,.12+.06*Math.sin(k*.9),55]);buzzPattern(src,st)}
+
+/* ---------- thumbsticks: the left walks, the right turns 30 degrees per flick; A or X puts things down ---------- */
+const WALK_SPEED=1.2;
+const btnDown=new Map(),stickArmed=new Map(),walkV=new THREE.Vector3(),_mv=new THREE.Vector3(),_mf=new THREE.Vector3(),_mn=new THREE.Vector3(),_fg=new THREE.Vector3();
+let floorY=0;
+function putDownHeld(){
+  if(seated&&!foodHeld&&kettleHeld!=='vr'){sitAt(STAND,SEAT_LOOK);return true}
+  if(foodHeld){returnFood();return true}
+  if(kettleHeld==='vr'&&kettleState==='carried'){hangKettle();kettleState='boiled';kettleT=30;return true}
+  return false}
+function readSticks(frame,dt){let mx=0,my=0;
+  for(const src of frame.session.inputSources){const gp=src.gamepad;if(!gp||src.hand)continue;
+    const four=gp.axes.length>=4,x=four?gp.axes[2]:(gp.axes[0]||0),y=four?gp.axes[3]:(gp.axes[1]||0);
+    {const a=gp.buttons[4],down=!!(a&&a.pressed),was=btnDown.get(src)||false;btnDown.set(src,down);if(down&&!was&&putDownHeld())buzzSrc(src,.35,40)}
+    if(seated&&Math.hypot(x,y)>.6){if(seatOK>.6){sitAt(STAND,SEAT_LOOK);stickArmed.set(src,false)}continue}
+    if(src.handedness==='left'){mx=x;my=y;continue}
+    const armed=stickArmed.get(src)!==false;
+    if(armed&&Math.abs(x)>.7){stickArmed.set(src,false);if(!seated){snapTurn(x>0?-Math.PI/6:Math.PI/6);buzzSrc(src,.12,18)}}else if(Math.abs(x)<.3)stickArmed.set(src,true)}
+  walk(mx,my,dt)}
+function walk(x,y,dt){if(seated)seatOK+=dt;
+  const dz=.18,mag=Math.hypot(x,y);_mv.set(0,0,0);const c=renderer.xr.getCamera();
+  if(mag>dz&&!seated){c.getWorldDirection(_mf);_mf.y=0;if(_mf.lengthSq()>1e-6){_mf.normalize();const k=Math.min(1,(mag-dz)/(1-dz))*WALK_SPEED/mag;_mv.set(_mf.x*-y-_mf.z*x,0,_mf.z*-y+_mf.x*x).multiplyScalar(k)}}
+  walkV.lerp(_mv,1-Math.exp(-dt*(_mv.lengthSq()?6:10)));if(walkV.lengthSq()<1e-5){walkV.set(0,0,0);return}
+  c.getWorldPosition(_fg);_mn.copy(_fg).addScaledVector(walkV,dt);
+  if(!inSite(_mn.x,_mn.z)&&inSite(_fg.x,_fg.z)){blockHint('edge');walkV.set(0,0,0);return}
+  const why=gardenBlocked(_mn.x,_mn.z);if(why&&!gardenBlocked(_fg.x,_fg.z)){blockHint(why);walkV.set(0,0,0);return}
+  shiftWorld(-walkV.x*dt,0,-walkV.z*dt);tut.walked+=walkV.length()*dt}
+// the real floor follows the ground: over the moss, onto the bridge, up onto the veranda and the tatami
+function followGround(dt){if(!renderer.xr.isPresenting||seated)return;renderer.xr.getCamera().getWorldPosition(_fg);
+  const want=clamp(groundH(_fg.x,_fg.z),-.15,1),d=(want-floorY)*(1-Math.exp(-dt*6));if(Math.abs(d)<.0005)return;floorY+=d;shiftWorld(0,-d,0)}
+
+/* ---------- controller models, fingertips and the right hand's touch point ---------- */
+let ctrlModels=false;
+async function loadControllerModels(){if(ctrlModels)return;ctrlModels=true;
+  try{const {XRControllerModelFactory}=await import('three/addons/webxr/XRControllerModelFactory.js');const f=new XRControllerModelFactory();
+    for(let i=0;i<2;i++){const g=renderer.xr.getControllerGrip(i);g.add(f.createControllerModel(g));scene.add(g)}}catch(e){console.info('Controller models unavailable.',e?.message||e)}}
+const tips=[],tipSrc=[],_tipPool=[],_rt=new THREE.Vector3();
+const tipV=(x,y,z)=>{const i=tips.length;return (_tipPool[i]||(_tipPool[i]=new THREE.Vector3())).set(x,y,z)};
+const _ctp=new THREE.Vector3(),_ctq=new THREE.Quaternion(),_ctr=new THREE.Vector3();
+const TIPS=['thumb-tip','index-finger-tip','middle-finger-tip','ring-finger-tip','pinky-finger-tip'];
+const tPos=new Float32Array(12*3),tGeo=new THREE.BufferGeometry();tGeo.setAttribute('position',new THREE.BufferAttribute(tPos,3));
+const tPts=new THREE.Points(tGeo,new THREE.PointsMaterial({color:0xffd2b0,size:.06,map:SOFT,transparent:true,blending:THREE.AdditiveBlending,depthWrite:false}));tPts.frustumCulled=false;scene.add(tPts);
+function collectPoints(frame){let tc=0,hi=0;tips.length=0;tipSrc.length=0;rTip=null;rSrc=null;
+  if(frame){const ref=renderer.xr.getReferenceSpace();
+    for(const src of frame.session.inputSources){
+      if(src.hand){for(const js of src.hand.values()){if(!TIPS.includes(js.jointName)&&js.jointName!=='middle-finger-metacarpal')continue;const pose=frame.getJointPose(js,ref);if(!pose)continue;const p=pose.transform.position;
+          if(TIPS.includes(js.jointName)&&tc<12){tPos.set([p.x,p.y,p.z],3*tc++);tips.push(tipV(p.x,p.y,p.z));tipSrc.push(src)}
+          if(js.jointName==='index-finger-tip'&&src.handedness!=='left'){rTip=_rt.set(p.x,p.y,p.z);rSrc=src}
+          if(js.jointName==='middle-finger-metacarpal'&&hi<2)handLights[hi++].position.set(p.x,p.y,p.z)}}
+      else if(src.gripSpace){const pose=frame.getPose(src.gripSpace,ref);if(!pose)continue;let q=pose.transform.position;
+        const rp=src.targetRaySpace&&frame.getPose(src.targetRaySpace,ref);
+        if(rp){const o=rp.transform.orientation,rq=rp.transform.position;q=_ctp.set(0,0,-.03).applyQuaternion(_ctq.set(o.x,o.y,o.z,o.w)).add(_ctr.set(rq.x,rq.y,rq.z))}
+        tips.push(tipV(q.x,q.y,q.z));tipSrc.push(src);if(src.handedness!=='left'){rTip=_rt.set(q.x,q.y,q.z);rSrc=src}
+        if(tc<12)tPos.set([q.x,q.y,q.z],3*tc++);if(hi<2)handLights[hi++].position.set(q.x,q.y,q.z)}}}
+  tGeo.setDrawRange(0,tc);tGeo.attributes.position.needsUpdate=true;handLights.forEach((l,i)=>l.intensity=i<hi?.25:0)}
+
+/* ---------- on a screen: drag across the gravel to rake, click to touch, click the water for the koi ---------- */
+const ray=new THREE.Raycaster(),ndc=new THREE.Vector2();let downAt=null,mouseRake=false,mouseRakeT=0;
+const _mh=new THREE.Vector3();
+function pick(e,obj){ndc.set(e.clientX/innerWidth*2-1,-(e.clientY/innerHeight)*2+1);ray.setFromCamera(ndc,camera);return ray.intersectObject(obj,false)[0]}
+renderer.domElement.addEventListener('pointerdown',e=>{startAudio();downAt={x:e.clientX,y:e.clientY,t:performance.now()};
+  const g=pick(e,gravelMesh);if(g&&!onIsland(g.point.x,g.point.z,.05)){mouseRake=true;controls.enabled=false;rake.prev=null;mouseRakeT=performance.now();rakeAt(g.point,_mh.copy(camera.position).setY(camera.position.y-.4),.016)}});
+renderer.domElement.addEventListener('pointermove',e=>{if(!mouseRake)return;const g=pick(e,gravelMesh);if(g){const now=performance.now(),dt=Math.max(.008,(now-mouseRakeT)/1000);mouseRakeT=now;rakeAt(g.point,_mh.copy(camera.position).setY(camera.position.y-.4),dt)}});
+addEventListener('pointerup',e=>{
+  if(mouseRake){mouseRake=false;controls.enabled=true}
+  if(downAt&&Math.hypot(e.clientX-downAt.x,e.clientY-downAt.y)<6&&performance.now()-downAt.t<350&&e.target===renderer.domElement){
+    if(!clickTouchable(e)){const w=pick(e,pondMesh);if(w){attract.on=true;attract.p.set(w.point.x,WATER_Y,w.point.z);attract.t=4;ripple(w.point.x,w.point.z,.35,1.6)}
+      else{const g=pick(e,groundMesh);if(g&&canGrow(g.point.x,g.point.z)){for(let k=0;k<3;k++)setTimeout(()=>plantNear(g.point.x,g.point.z),k*250)}}}}
+  downAt=null});
+
+/* ---------- adaptive quality ----------
+   Rungs from richest to lightest; each headset starts on its profile's rung. If frames run late, a 90 Hz
+   headset first drops to 72 Hz, then steps down the rungs. Frame times can't show spare power (they never
+   beat the display), so after a while on a lower rung it tries one rung up, and backs off longer each time
+   that fails. Nothing recompiles, so a step never hitches. */
+const RUNGS=[{leaves:1,shadowEvery:2,fov:DEV.fov},{leaves:.75,shadowEvery:4,fov:Math.max(DEV.fov,.85)},{leaves:.55,shadowEvery:16,fov:1}];
+let rung=DEV.rung,perfAcc=0,perfN=0,perfT=0,perfWarm=0,frameNo=0,perfHold=false,probing=false,probeAt=0,backoff=20;
+const QIM=[];
+function applyQuality(){if(!QIM.length)scene.traverse(o=>{if(o.isInstancedMesh&&(o.material===mapleM||o.material===bLeafM||o.material===leafM))QIM.push({o,n:o.count})});
+  const R=RUNGS[rung];for(const q of QIM)q.o.count=Math.floor(q.n*R.leaves);if(renderer.xr.isPresenting)renderer.xr.setFoveation(R.fov)}
+function governPerf(dt,frame){frameNo++;
+  if(!frame){if(rung!==DEV.rung){rung=DEV.rung;applyQuality()}perfAcc=perfN=perfT=perfWarm=0;probing=false;backoff=20;return}
+  if(perfHold||(perfWarm+=dt)<5)return;perfAcc+=dt;perfN++;perfT+=dt;if(perfT<3)return;
+  const avg=perfAcc/perfN,s=frame.session,hz=s.frameRate||DEV.hz,target=1/hz,now=performance.now()/1000;perfAcc=perfN=perfT=0;
+  if(avg>target*1.2){
+    if(probing){probing=false;rung++;backoff=Math.min(backoff*2,160);probeAt=now+backoff;applyQuality();console.info('Niwa: rung '+(rung-1)+' was too much; back to '+rung+', next try in '+backoff+' s');return}
+    if(hz>72&&s.updateTargetFrameRate&&[...(s.supportedFrameRates||[])].includes(72)){s.updateTargetFrameRate(72).catch(()=>{});perfWarm=2;console.info('Niwa: '+(avg*1000).toFixed(1)+' ms a frame, dropping to 72 Hz');return}
+    if(rung<RUNGS.length-1){rung++;probeAt=now+backoff;applyQuality();console.info('Niwa: '+(avg*1000).toFixed(1)+' ms a frame, easing to rung '+rung)}}
+  else if(avg<target*1.05){if(probing){probing=false;backoff=20}else if(rung>DEV.rung&&now>probeAt){rung--;probing=true;applyQuality();console.info('Niwa: frames on time, trying rung '+rung)}}}
+function shadowsDue(){if(!renderer.xr.isPresenting)return true;return frameNo%RUNGS[rung].shadowEvery===0}
+
+/* ---------- comfort: the edges of the view soften while walking; never left stuck in a wall ---------- */
+const vignette=new THREE.Mesh(new THREE.RingGeometry(.2,1.4,48,1),new THREE.ShaderMaterial({transparent:true,depthTest:false,depthWrite:false,fog:false,toneMapped:false,uniforms:{uA:{value:0}},
+  vertexShader:`varying float vR;void main(){vR=length(position.xy);gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
+  fragmentShader:`uniform float uA;varying float vR;void main(){gl_FragColor=vec4(.05,.045,.04,smoothstep(.2,.44,vR)*uA);}`}));
+vignette.position.z=-.3;vignette.renderOrder=30;vignette.frustumCulled=false;vignette.visible=false;camera.add(vignette);scene.add(camera);
+let vigA=0,inWall=false,stuckT=0;
+const START=V3(0,0,0);
+function unstick(dt){if(!renderer.xr.isPresenting||!baseRef)return;const c=renderer.xr.getCamera();c.getWorldPosition(_fg);
+  if(seated&&!inRoom(_fg)){offY=0;seated=false;seatAt=0}
+  const why=gardenBlocked(_fg.x,_fg.z),bad=(why&&why!=='lantern'&&!seated)||!inSite(_fg.x,_fg.z);
+  stuckT=bad&&walkV.lengthSq()<.01?stuckT+dt:0;
+  if(stuckT>2.5){stuckT=0;let T;
+    if(!inSite(_fg.x,_fg.z))T=V3(SITE.x+(_fg.x-SITE.x)*.85,0,SITE.z+(_fg.z-SITE.z)*.85);
+    else if(why==='tea'){T=(Math.hypot(_fg.x-STAND.x,_fg.z-STAND.z)<Math.hypot(_fg.x-ENGAWA.x,_fg.z-ENGAWA.z)&&shojiTarget?STAND:ENGAWA).clone()}
+    else if(why==='pond'){const dx=_fg.x-POND.x,dz=_fg.z-POND.z,l=Math.hypot(dx/POND.rx,dz/POND.rz)||1;T=V3(POND.x+dx/l*1.4,0,POND.z+dz/l*1.4);if(gardenBlocked(T.x,T.z))T=START.clone()}
+    else if(why==='gravel'){const opts=[V3(_fg.x,0,GRAVEL.z1+.35),V3(_fg.x,0,GRAVEL.z0-.35),V3(GRAVEL.x0-.35,0,_fg.z),V3(GRAVEL.x1+.35,0,_fg.z)];T=opts.sort((a,b)=>a.distanceTo(_fg.clone().setY(0))-b.distanceTo(_fg.clone().setY(0)))[0]}
+    else T=bellG.localToWorld(V3(1.4,0,.6));
+    shiftWorld(_fg.x-T.x,0,_fg.z-T.z);tick(T,600,.08,.2,0,.8)}}
+function updateVignette(dt){
+  if(renderer.xr.isPresenting){renderer.xr.getCamera().getWorldPosition(_fg);const w=gardenBlocked(_fg.x,_fg.z);inWall=(w==='tea'||w==='bell')||!inSite(_fg.x,_fg.z)}else inWall=false;
+  const want=renderer.xr.isPresenting?Math.max(Math.min(1,walkV.length()/WALK_SPEED)*.8,inWall?.85:0):0;
+  vigA+=(want-vigA)*(1-Math.exp(-dt*(want>vigA?8:4)));vignette.material.uniforms.uA.value=vigA;vignette.visible=vigA>.01}
+
+/* ---------- the sun and its shadows over the garden ---------- */
+sun.position.set(SITE.x,0,SITE.z).addScaledVector(SUN_DIR,22);sun.target.position.set(SITE.x,0,SITE.z);scene.add(sun.target);
+sun.castShadow=true;{const sc=sun.shadow.camera;sc.left=-12.5;sc.right=12.5;sc.top=12.5;sc.bottom=-12.5;sc.near=2;sc.far=45;sun.shadow.mapSize.set(DEV.shadow,DEV.shadow);sun.shadow.bias=-.0005;sun.shadow.normalBias=.035}
+
+/* ---------- the day: the garden's tending brings on dusk; the bell brings the night ---------- */
+let dusk=0,night=0;
+const SUN_DAY=new THREE.Color(1,.91,.8),SUN_DUSK=new THREE.Color(1,.64,.42),MOON=new THREE.Color(.6,.7,1);
+function updateTime(dt){
+  const target=bellRung?1:(raked>=RAKE_GOAL&&waterOn)?.75:.25*Math.min(1,raked/RAKE_GOAL)+(waterOn?.15:0);
+  dusk+=(target-dusk)*Math.min(1,dt/22);
+  const dk=smooth(0,.75,dusk);night=smooth(.75,1,dusk);
+  skyMesh.material.uniforms.uDusk.value=dk;skyMesh.material.uniforms.uNight.value=night;
+  sun.intensity=lerp(lerp(1.8,.9,dk),.42,night);   // moonlight: enough to find the paths on an LCD, still clearly nightsun.color.copy(SUN_DAY).lerp(SUN_DUSK,dk).lerp(MOON,night);
+  hemi.intensity=lerp(lerp(.45,.26,dk),.21,night);
+  scene.fog.color.copy(FOG_DAY).lerp(FOG_DUSK,dk).lerp(FOG_NIGHT,night);scene.fog.density=lerp(.03,.038,night);
+  renderer.toneMappingExposure=lerp(lerp(1,.96,dk),.96,night);
+  stars.material.opacity=night*.85;
+  for(const c of clouds){c.material.color.setRGB(lerp(lerp(1,1,dk),.24,night),lerp(lerp(1,.72,dk),.26,night),lerp(lerp(1,.66,dk),.34,night));c.material.opacity=lerp(.8,.5,night)}
+  const mk=Math.max(smooth(.3,.85,dusk)*.7,night);for(const m of mists){m.s.material.opacity=.2*mk*(.8+.2*Math.sin(performance.now()*.0003+m.ph));m.s.material.color.copy(FOG_DUSK).lerp(MIST_NIGHT,night).lerp(MIST_DAY,1-dk)}
+  if(Math.abs(dusk-envDusk)>.12)refreshEnv(dusk)}
+
+const MIST_DAY=new THREE.Color('#dcd6c8'),MIST_NIGHT=new THREE.Color('#7f8ba6'),mists=[];
+for(const [x,z,w] of [[4.3,-3.6,6],[3.0,-1.8,4],[5.6,-5.2,4],[-3.5,-5.6,7],[-1,-8.6,6],[-7.4,-3,5],[1.6,-7,5],[-6.2,.4,5]]){const s=new THREE.Sprite(new THREE.SpriteMaterial({map:SOFT,transparent:true,depthWrite:false,opacity:0}));
+  s.position.set(x,.35,z);s.scale.set(w,1.1,1);scene.add(s);mists.push({s,ph:rand(0,9)})}
+function updateBasin(dt){basinT+=dt;const k=Math.min(1,basinT/1.4);basinRing.scale.setScalar(.02+.19*k);basinRing.material.opacity=basinT<1.4?.4*(1-k):0;basinWater.position.y=.3+.004*Math.exp(-basinT*3)*Math.sin(basinT*30)}
+
+/* ---------- lantern flames ---------- */
+function updateLanterns(dt,t){const dark=Math.max(smooth(.2,.75,dusk),night);
+  for(const L of LANTERNS){if(!L.lit){L.light.intensity=0;L.pm.emissiveIntensity=0;L.fl.material.opacity=0;L.halo.material.opacity=0;continue}
+    L.litT+=dt;const on=Math.min(1,L.litT/.3),fl=.88+.08*Math.sin(t*13.7+L.fire.x)+.05*Math.sin(t*23.1+1.3)+.04*Math.sin(t*7.3);
+    L.light.intensity=on*fl*(.6+2.4*dark);L.pm.emissiveIntensity=on*fl*(.8+1.8*dark);L.fl.material.opacity=on*.9;L.fl.scale.set(.05*fl,.08*fl,1);L.halo.material.opacity=on*fl*(.08+.32*dark)}}
+
+/* ---------- the tea house through the day ---------- */
+const _kp=new THREE.Vector3(),_kh=new THREE.Vector3();let lastSteam=0;
+function updateTea(dt,t){
+  playerInside=inRoom(renderer.xr.isPresenting?(renderer.xr.getCamera().getWorldPosition(_kh),_kh):camera.position);
+  shojiOpen+=(shojiTarget-shojiOpen)*Math.min(1,dt*3.2);for(const s of shoji)s.m.position.x=lerp(s.x0,s.x1,shojiOpen);
+  // the charcoal glows and slowly burns down
+  if(fireLit){fireT+=dt;fuel=Math.max(0,fuel-dt/360);const on=Math.min(1,fireT/1.6),f=Math.min(1,fuel*1.3),fl=.85+.1*Math.sin(t*7.3)+.06*Math.sin(t*13.1+1);
+    const glow=on*Math.max(.1,f);fireLight.intensity=(.3+2.2*glow)*fl;fireGlow.material.opacity=(.1+.35*glow)*fl;charM.emissiveIntensity=glow*(.55+.2*Math.sin(t*2.1));
+    if(Math.random()<dt*1.2*f)puff(HEARTH.clone().add(V3(rand(-.1,.1),.05,rand(-.1,.1))),'#ffb060',.012,.3,.3,.8,.8);if(fuel<=0)fireLit=false}
+  else{fireLight.intensity=0;fireGlow.material.opacity=0;charM.emissiveIntensity=0}
+  // the kettle heats, sings softly, is carried, pours
+  if(kettleState==='heating'){if(!fireLit)kettleT=Math.max(0,kettleT-dt);else kettleT+=dt;if(kettleT>4&&Math.random()<dt*(kettleT-3))puff(KSPOUT,'#f4f4f2',.03,1.2,.25,1.5,.4);if(kettleT>9){kettleState='boiled';kettleT=0}}
+  else if(kettleState==='boiled'){kettleT+=dt;if(t-lastSteam>.14){lastSteam=t;puff(KSPOUT,'#ffffff',.035,1.6,.32,1.6,.5)}kettle.rotation.z=Math.sin(t*30)*.006}
+  else if(kettleState==='carried'){kettleHeldT+=dt;
+    if(kettleHeld==='vr'){kettle.getWorldPosition(_kh);_kh.y+=.13;const bp=rTip&&rTip.distanceTo(_kh)<.8?rTip:null;
+      if(bp){kettleLost=0;kettle.position.copy(tea.worldToLocal(_kp.copy(bp)));kettle.position.y-=.13}else if((kettleLost+=dt)>2){hangKettle();kettleState='boiled';kettleT=30}}
+    const K=kettle.position,hd=Math.hypot(K.x-CUP_L.x,K.z-CUP_L.z);
+    if(hd<.3&&K.y>CUP_L.y+.05&&K.y<CUP_L.y+.6)startPour();else if(kettleHeldT>45){hangKettle();kettleState='boiled';kettleT=30}}
+  else if(kettleState==='pouring'){kettleT+=dt;const tilt=Math.min(1,kettleT/.5)*(kettleT<2.5?1:Math.max(0,1-(kettleT-2.5)*2.5));kettle.rotation.z=-.8*tilt;
+    if(kettleT>.45&&kettleT<2.5){cupFill=Math.min(1,cupFill+dt/1.9);const sp=tea.worldToLocal(kettle.localToWorld(_kp.copy(SPOUT_L)));pourLine.visible=true;pourLine.position.copy(sp);pourLine.scale.y=Math.max(.02,sp.y-(CUP_L.y+.015+.045*cupFill))}
+    else pourLine.visible=false;
+    if(kettleT>3.1){kettleState='idle';teaWarm=1;hangKettle()}}
+  kettle.getWorldPosition(KETTLE);kettle.localToWorld(KSPOUT.copy(SPOUT_L));
+  teaWarm=Math.max(0,teaWarm-dt/180);teaSurf.visible=cupFill>.01;teaSurf.position.y=CUP_L.y+.015+.045*cupFill;
+  if(cupFill>.01&&teaWarm>0&&Math.random()<dt*3*teaWarm)puff(CUP,'#ffffff',.022,1.4,.12,2,.3*teaWarm);
+  // the paper lamp, the glow of the shoji at night, the room's daylight
+  andonLight.intensity+=((andonOn?1.6:0)-andonLight.intensity)*Math.min(1,dt*4);andonPaper.emissiveIntensity=andonLight.intensity*.8;
+  shojiM.emissiveIntensity=(andonOn?.55:0)*Math.max(.15,night)+(fireLit?.12*night:0);
+  teaFill.intensity=lerp(.55,.1,Math.max(dusk*.6,night));
+  // the cat breathes and flicks its tail; the wind bell's strip turns in the breeze; the branch settles
+  const br=1+.04*Math.sin(t*1.6);catBody.scale.set(1.4,.65*br,1*br);catEar=Math.max(0,catEar-dt);catHead.rotation.z=catEar*.25*Math.sin(t*20);
+  const wg=Math.min(1,catWag);catTail.rotation.z=Math.PI*.6+.08*Math.sin(t*.8)+(purr>0?.15*Math.sin(t*3):0)+.9*wg*Math.sin(t*7.5);catTail.rotation.y=.45*wg*Math.sin(t*3.7);
+  catHead.position.y=.07+.045*wg;catWag=Math.max(0,catWag-dt);meowCD-=dt;purr=Math.max(0,purr-dt);cat.getWorldPosition(CAT);CAT.y+=.08;
+  furinSwing=Math.max(0,furinSwing-dt*.5);furinStrip.rotation.x=(.12+.6*furinSwing)*Math.sin(t*1.7);furinStrip.rotation.z=(.08+.3*furinSwing)*Math.sin(t*1.3+1);
+  ikeSway=Math.max(0,ikeSway-dt*.5);ikebana.rotation.z=.08*ikeSway*Math.sin(t*6);ikebana.rotation.x=.05*ikeSway*Math.cos(t*5)}
+
+/* ---------- leaves coming down; fireflies over the pond at night ---------- */
+const _lm=new THREE.Matrix4(),_lq=new THREE.Quaternion(),_le=new THREE.Euler();
+function updateLeaves(dt,t){for(let i=0;i<DL;i++){const d=dls[i];d.y-=dt*d.vy;d.x+=Math.sin(t*.6+d.ph)*dt*.18;d.z+=Math.cos(t*.5+d.ph)*dt*.12;d.rx+=dt*d.vr;d.ry+=dt*d.vr*.7;
+    const floor=inPond(d.x,d.z)?WATER_Y:groundBase(d.x,d.z);if(d.y<floor+.02){respawnLeaf(d)}
+    _lm.compose(V3(d.x,d.y,d.z),_lq.setFromEuler(_le.set(d.rx,d.ry,0)),V3(.06,.06,.06));dlIM.setMatrixAt(i,_lm)}
+  dlIM.instanceMatrix.needsUpdate=true}
+const FN=90,ffPos=new Float32Array(FN*3),ffCol=new Float32Array(FN*3),ffs=[];
+for(let i=0;i<FN;i++){const near=i<55,a=rand(0,6.283),r=near?rand(.5,3.2):rand(1,8);ffs.push({bx:near?POND.x+Math.cos(a)*r:SITE.x+Math.cos(a)*r,bz:near?POND.z+Math.sin(a)*r*.8:SITE.z+Math.sin(a)*r,by:rand(.2,1.8),ph:rand(0,99),sp:rand(.2,.5)})}
+const ffGeo=new THREE.BufferGeometry();ffGeo.setAttribute('position',new THREE.BufferAttribute(ffPos,3));ffGeo.setAttribute('color',new THREE.BufferAttribute(ffCol,3));
+const fireflies=new THREE.Points(ffGeo,new THREE.PointsMaterial({size:.03,map:SOFT,vertexColors:true,transparent:true,blending:THREE.AdditiveBlending,depthWrite:false}));fireflies.frustumCulled=false;scene.add(fireflies);
+// the fireflies come out with dusk, but only in numbers once the lanterns are lit
+function updateFireflies(t){const k=smooth(.55,1,dusk)*(.12+.88*litCount()/LANTERNS.length);fireflies.visible=k>.02;if(!fireflies.visible)return;
+  for(let i=0;i<FN;i++){const o=ffs[i];ffPos.set([o.bx+Math.sin(t*o.sp+o.ph)*.7,o.by+Math.sin(t*o.sp*1.3+o.ph*2)*.3,o.bz+Math.cos(t*o.sp*.8+o.ph)*.7],i*3);
+    const b=k*(.3+.7*Math.max(0,Math.sin(t*1.4+o.ph*3)));ffCol.set([.75*b,.85*b,.35*b],i*3)}
+  ffGeo.attributes.position.needsUpdate=ffGeo.attributes.color.needsUpdate=true}
+
+if(new URLSearchParams(location.search).has('vrtest'))window.__dbg={THREE,renderer,scene,camera,reticles,rayLines,hintMesh,cueGlow,vignette,refM,
+  GRAVEL,POND,BRIDGE,SITE,LANTERNS,ROPE,BELL_P,SHOJI_OUT,SHOJI_IN,HEARTH,KETTLE,KETTLE_HOOK,CUP,ZABU_P,SEAT,STAND,ENGAWA,ANDON,RIN,FURIN,CAT,FOOD_HOME,plug,tea,L2W,MAPLES,
+  groundH,inPond,onBridge,inGravel,inSite,inRoom,gardenBlocked,teaLocal,act,handBusy,rayHit,
+  get raked(){return raked},get coverDone(){return coverDone},get waterOn(){return waterOn},get flowT(){return flowT},get soPhase(){return soPhase},get soKnocks(){return soKnocks},
+  get litCount(){return litCount()},get bellRung(){return bellRung},get shojiTarget(){return shojiTarget},get shojiOpen(){return shojiOpen},get playerInside(){return playerInside},
+  get fireLit(){return fireLit},get kettleState(){return kettleState},get cupFill(){return cupFill},get seated(){return seated},get andonOn(){return andonOn},get purr(){return purr},
+  get foodHeld(){return foodHeld},get flakesAlive(){return flakes.filter(f=>f.alive).length},get kettleHeld(){return kettleHeld},kois,attract,presses,ctrls,get rightDown(){return rightDown},onGravel,skipTut(){tut.i=TUT.length},get tutI(){return tut.i},
+  
+  get dusk(){return dusk},get night(){return night},get lastHint(){return window.__lastHint},get hint(){return hint},get guideStep(){return guideStep},
+  get tutStep(){return tutorialOn()?TUT[tut.i].id:null},get hoverName(){return hoverItem&&hoverItem.name},get rTip(){return rTip},get rakeOn(){return rake.on},
+  get rung(){return rung},set rung(v){rung=v;applyQuality()},set perfHold(v){perfHold=v},get gardenVisible(){return garden.visible},
+  // the revival
+  get lifeMean(){return lifeMean},lifeHere,get litterCleared(){return litterCleared},get litterTotal(){return LITTER.length},get clarity(){return clarity},get bloomed(){return bloomed},
+  get bambooF(){return bambooF},get mapleV(){return MV.reduce((a,m)=>a+m.v,0)/MV.length},mapleOne:i=>MV[i].v,get fernCount(){return FERNS.length},canGrow,get fireflyGlow(){return fireflies.visible?smooth(.55,1,dusk)*(.12+.88*litCount()/LANTERNS.length):0},DEV,get hz(){return renderer.xr.getSession()?.frameRate},get shadowSize(){return sun.shadow.mapSize.x},get shadowType(){return renderer.shadowMap.type},handLights,
+  // lay out every lesson and tea-room tip in both wordings; report any that overflow or run long
+  textAudit(){const out=[],keep=lastHintArgs;
+    for(const mode of ['press the right trigger','pinch']){actForce=mode;
+      for(const t of TUT)out.push([t.a,t.b(),'5 of 5']);for(const t of INSIDE)out.push([t.a,(typeof t.b==='function'?t.b():t.b).replace('%',act()),'']);
+      out.push(['The moss is waking.',growText(),'Each place you grow greens the moss around it.']);
+      out.push(['You have the koi food.',mode==='pinch'?'Over the water, hold your pinch to scatter it.':'Over the water, hold the right trigger to scatter it.',mode==='pinch'?'Pinch at its place to put it back.':'Press A, or the right trigger at its place, to put it back.'])}
+    actForce=null;const bad=[];for(const [a,b,c] of out){drawHint(a,b,c);const L=hintLayout;if(!L.fits||L.blocks.some(n=>n>3)||/^[a-z]/.test(b))bad.push(a+' / '+b)}
+    if(keep)drawHint(...keep);return {count:out.length,bad}},get floorY(){return floorY},get vigA(){return vigA},get inWall(){return inWall},
+  get tips(){return tips.length},get tipSrcs(){return tipSrc.map(s=>s&&s.handedness)},get frameNo(){return frameNo},
+  toBase:v=>v.clone().applyMatrix4(refM),dirToBase:v=>v.clone().transformDirection(refM),
+  head:()=>{const c=renderer.xr.isPresenting?renderer.xr.getCamera():camera,p=new THREE.Vector3(),d=new THREE.Vector3();c.getWorldPosition(p);c.getWorldDirection(d);return {p,d}}};
+const SLOW=new URLSearchParams(location.search).has('slow');   // the emulator trial on a software renderer: smaller frames, no shadows, simulation keeps wall-clock time
+if(SLOW){renderer.xr.setFramebufferScaleFactor(.25);renderer.shadowMap.enabled=false;renderer.setPixelRatio(.5)}
+let soKnocks=0;{const k0=shishiKnock;shishiKnock=function(){soKnocks++;k0()}}
+
+const clock=new THREE.Clock();let lastPct=-1;
+renderer.setAnimationLoop((time,frame)=>{
+  const dt=Math.min(clock.getDelta(),SLOW?.4:.05),t=time*.001;uTime.value=t;
+  if(!renderer.xr.isPresenting)controls.update();
+  collectPoints(frame);if(frame){readSticks(frame,dt);followGround(dt);unstick(dt);updatePresses(dt)}
+  updateRakeIdle(dt);flushGravel();
+  const pct=Math.round(raked*100);if(pct!==lastPct){lastPct=pct;rakedEl.textContent=pct+'%'}
+  updateTime(dt);updateLanterns(dt,t);updateBell(dt,t);updateSpring(dt,t);updateRevival(dt);updateKoi(dt,t);updateFood(dt,t);updateRipples(dt);
+  updateTea(dt,t);updateBasin(dt);updatePuffs(dt);updateLeaves(dt,t);updateFireflies(t);
+  updatePlayer(dt);updateListener();updateAmbience(dt);updateSatie();updateHover(t);updateReticles();vrGuide(dt,t);
+  governPerf(dt,frame);updateVignette(dt);updateSealed();if(shadowsDue())renderer.shadowMap.needsUpdate=true;
+  renderer.render(scene,camera)});
+
+// for screenshots and checks: place the camera, set the hour, rake a few strokes
+// ?audiolab: render any built-in sound offline, to check its level and shape without a headset
+if(new URLSearchParams(location.search).has('audiolab')){
+
+  const LAB={
+    bell:()=>bonsho(BELL_P),
+    shishi:()=>{splash(SO_P.clone().setY(WATER_Y+.05),.2,.6)},
+    knock:()=>hollowKnock(SO_P),
+    furin:()=>furinChime(FURIN,1),
+    rin:()=>rinStrike(RIN),
+    drop:()=>{const P=TSUKU.clone().setY(.3);drop(P);drop(P,.5,.3)},
+    meow:()=>meow(CAT),
+    shoji:()=>shojiSlide(SHOJI_OUT),
+    rake:()=>{const v=rakeVoice(V3(-3,0,-5)),t=AC.currentTime;for(const [a,b,sp] of [[.2,1.3,.6],[1.8,3.2,1]]){v.g.gain.setTargetAtTime(Math.min(.3,.07+sp*.28),t+a,.03);v.s.playbackRate.setValueAtTime(.75+sp*.5,t+a);v.g.gain.setTargetAtTime(0,t+b,.08)}},
+    simmer:()=>{const v=simmerVoice(KETTLE_HOOK);v.g.gain.setTargetAtTime(.2,AC.currentTime,.8);for(let i=0;i<24;i++)bubble(v.pan,AC.currentTime+rand(1,6),rand(300,700),.035)},
+    crickets:()=>{let d=0;for(let i=0;i<7;i++){chirp(CRICKETS[i%3].p,.05,d);d+=rand(.5,1.3)}},
+    steps:()=>{['grass','grass','stone','stone','wood','wood'].forEach((s,i)=>footstep(V3(0,0,0),s,i*.5))},
+    lantern:()=>igniteSound(V3(0,1,0),.6),
+    bloom:()=>bloomSound(V3(0,.1,-1)),
+    grow:()=>growSound(V3(0,.2,-1)),
+    frog:()=>{frogCall(V3(0,.1,-1.2),.05);frogCall(V3(.6,.1,-1.5),.035,1.9)},
+    verb:()=>noiseHit(verbOut,'highpass',100,.7,1,.008,AC.currentTime+.05),
+    room:()=>noiseHit(verbRoom,'highpass',100,.7,1,.008,AC.currentTime+.05),
+  };
+  window.__audioLab={names:Object.keys(LAB),async render(name,secs=4,rate=44100){
+    const keep={AC,master,insideBus,verbOut,verbRoom,noiseBuf,gravelB,chirpB,muted,RENDER};
+    const off=new OfflineAudioContext(2,Math.ceil(rate*secs),rate);
+    AC=off;noiseBuf=gravelB=chirpB=null;muted=false;RENDER=true;buildBuses(off.destination);master.gain.value=.8;insideBus.gain.value=1;
+    try{LAB[name]()}finally{({AC,master,insideBus,verbOut,verbRoom,noiseBuf,gravelB,chirpB,muted,RENDER}=keep)}
+    const buf=await off.startRendering(),L=buf.getChannelData(0),R=buf.getChannelData(1),n=L.length,i16=new Int16Array(n*2);let peak=0,ss=0;
+    for(let i=0;i<n;i++){const a=L[i],b=R[i];peak=Math.max(peak,Math.abs(a),Math.abs(b));ss+=a*a+b*b;i16[2*i]=Math.max(-1,Math.min(1,a))*32767;i16[2*i+1]=Math.max(-1,Math.min(1,b))*32767}
+    const u8=new Uint8Array(i16.buffer);let bin='';for(let i=0;i<u8.length;i+=32768)bin+=String.fromCharCode.apply(null,u8.subarray(i,i+32768));
+    return {name,rate,peak,rms:Math.sqrt(ss/(2*n)),pcm:btoa(bin)}}};
+}
+// ?textlab: place a guide panel exactly where a headset shows it, and render it at a headset's sharpness
+if(QS.has('textlab')){const eye=V3(0,1.6,.4),fwd=V3(-.25,0,-1).normalize();   // the starting spot, facing the pagoda and the bright sky
+  window.__textLab={place(a,b,c='',scale=DEV.text){drawHint(a,b,c);hint=null;hintMesh.scale.setScalar(scale);
+      hintMesh.position.copy(eye).addScaledVector(fwd,1.6).setY(eye.y-.23);hintMesh.lookAt(eye.x,hintMesh.position.y,eye.z);hintMesh.material.opacity=.95;hintMesh.visible=true},
+    view(ppd,degW=52,degH=27){const keep=renderer.getSize(new THREE.Vector2()),pr=renderer.getPixelRatio(),fov=camera.fov,asp=camera.aspect;
+      renderer.setPixelRatio(1);renderer.setSize(Math.round(degW*ppd),Math.round(degH*ppd),false);camera.position.copy(eye);camera.fov=degH;camera.aspect=degW/degH;camera.updateProjectionMatrix();
+      camera.lookAt(hintMesh.position.x,eye.y-.12,hintMesh.position.z);hintMesh.visible=true;hintMesh.material.opacity=.95;renderer.render(scene,camera);const url=renderer.domElement.toDataURL('image/png');
+      renderer.setPixelRatio(pr);renderer.setSize(keep.x,keep.y,false);camera.fov=fov;camera.aspect=asp;camera.updateProjectionMatrix();return url},
+    hintCanvas(){return hintCv.toDataURL('image/png')}}}
+/* ---------- inside with every shoji shut, the garden can't be seen: don't draw it ----------
+   The garden's objects move into one group that is hidden while the room is sealed. Lights stay put
+   (hiding one would rebuild every shader), and nothing else changes: positions and touch targets are the same. */
+const garden=new THREE.Group();garden.name='garden';
+for(const o of scene.children.slice(OUTDOOR_FROM,OUTDOOR_TO)){let lit=false;o.traverse(c=>{if(c.isLight)lit=true});if(!lit)garden.add(o)}
+scene.add(garden);
+let sealed=false;
+function updateSealed(){const s=playerInside&&shojiOpen<.02&&shojiTarget===0;if(s!==sealed){sealed=s;garden.visible=!s;renderer.shadowMap.needsUpdate=true}}
+window.__niwa={
+  // a player's-eye camera (field of view in degrees, vertical), and what the last frame cost
+  eye(p,t,fov=90){camera.fov=fov;camera.updateProjectionMatrix();camera.position.set(...p);controls.target.set(...t);controls.update()},
+  spots(){const v=w=>[w.x,w.y,w.z];return {teaStand:[v(STAND.clone().setY(STAND.y+1.6)),v(SEAT_LOOK)],teaSeat:[v(SEAT),v(SEAT_LOOK)],engawa:[v(ENGAWA.clone().setY(ENGAWA.y+1.6)),v(SHOJI_OUT)]}},
+  // which objects the camera draws from here, grouped by what they belong to (for chasing draw calls)
+  breakdown(){const fr=new THREE.Frustum().setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse)),by={};let cast=0;
+    scene.traverseVisible(o=>{if(!(o.isMesh||o.isPoints||o.isSprite||o.isLine))return;if(o.castShadow)cast++;if(o.frustumCulled&&o.geometry&&!o.isSprite){o.geometry.boundingSphere||o.geometry.computeBoundingSphere();if(!fr.intersectsObject(o))return}
+      let g=o,path=[];while(g.parent&&g.parent!==scene){g=g.parent}const k=(g===o?'(scene)':(g.name||g.type))+' / '+(o.isInstancedMesh?'instanced':o.isSprite?'sprite':o.type)+' '+(o.material?.type||'');by[k]=(by[k]||0)+1});
+    return {cast,by:Object.entries(by).sort((a,b)=>b[1]-a[1]).slice(0,14)}},
+  stats(){const i=renderer.info;let lights=0,meshes=0;scene.traverse(o=>{if(o.isLight)lights++;if(o.isMesh&&o.visible)meshes++});
+    return {calls:i.render.calls,tris:i.render.triangles,geometries:i.memory.geometries,textures:i.memory.textures,programs:i.programs?.length,lights,meshes}},look(p,t){camera.position.set(...p);controls.target.set(...t);controls.update()},setDusk(v){dusk=v},rake(n=6){for(let k=0;k<n;k++){const z=lerp(GRAVEL.z0+.4,GRAVEL.z1-.4,k/(n-1));rakeStroke(GRAVEL.x0+.3,z,GRAVEL.x1-.3,z)}gDirty=true;gUpT=0},touch(name,i=0){const t=touchables.filter(x=>x.name===name)[i];if(t&&t.ok()){t.fn(null);return true}return false},names:()=>[...new Set(touchables.map(t=>t.name))],
+  grow:(x,z)=>plantFern(x,z),fastForward:sec=>{for(let i=0;i<sec/.2;i++){updateSpring(.2,performance.now()/1000);updateRevival(.2)}},revival:()=>({life:+lifeMean.toFixed(3),floor:+lifeU.uLifeFloor.value.toFixed(3),clarity:+clarity.toFixed(3),bloomed,ferns:FERNS.length,maples:+(MV.reduce((a,m)=>a+m.v,0)/MV.length).toFixed(3),litter:litterCleared+'/'+LITTER.length,bamboo:+bambooF.toFixed(3)}),
+  state:()=>({raked,waterOn,lit:litCount(),bellRung,dusk,shojiTarget,fireLit,kettleState})};
+if(statusEl.textContent==='Laying out the garden…')statusEl.textContent='Drag across the gravel to rake it.';
+addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight)});
+</script>
+<script type="module">
+// Emulator trial: only with ?vrtest in the address. Loads Meta's IWER Quest emulator and ./vrtest.js; does nothing otherwise.
+if(new URLSearchParams(location.search).has('vrtest')){const lib=await import('https://cdn.jsdelivr.net/npm/iwer/+esm'),pick={quest1:'oculusQuest1',quest2:'metaQuest2',pro:'metaQuestPro',quest3:'metaQuest3',glasses:'metaVRGlasses'}[new URLSearchParams(location.search).get('device')]||'metaQuest3';const d=new lib.XRDevice(lib[pick]||lib.metaQuest3);d.installRuntime({forceInstall:true});window.xrDevice=d;await window.__setupVR?.();if(!new URLSearchParams(location.search).has('manual'))await import('./vrtest.js')}
+</script>
+</body>
+</html>

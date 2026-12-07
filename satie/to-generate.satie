@@ -1,0 +1,81 @@
+# Garden sounds to generate in Satie next. Paste these into scene.satie, generate in Satie, then replace samples.json.
+# Until then the page plays its own synthesized versions of the bell, the shishi-odoshi, the rake, the wind bell and the kettle's simmer.
+
+on bell_strike gen a large bronze Buddhist temple bell struck once by a swinging wooden log, deep hum with a long slowly beating decay, outdoor recording with distant hills
+    source_id temple_bell
+    spl 78
+    duration 14
+    cooldown 4
+    distance_model free_field_v1
+    variants 2
+    visual sphere
+
+on shishi_clack gen a bamboo shishi-odoshi tipping, water spilling out, then its hollow bamboo tube knocking once on a stone, close outdoor recording
+    source_id shishi_odoshi
+    spl 60
+    duration 3
+    cooldown 2
+    distance_model free_field_v1
+    variants 3
+    visual sphere
+
+loop gen a wooden rake drawn slowly through fine raked gravel, soft continuous crunching and pebbles rolling, close dry recording, seamless loop
+    source_id gravel_rake
+    spl 48
+    volume follow rake_speed 0to1 0to1
+    distance_model free_field_v1
+    visual sphere
+
+on furin_ring gen a small glass Japanese wind bell ringing twice in a light breeze, bright clear tinkle with a short shimmer, close recording
+    source_id glass_wind_bell
+    spl 50
+    duration 2
+    cooldown 0.6
+    distance_model free_field_v1
+    variants 3
+    visual sphere
+
+loop gen an iron tetsubin kettle simmering over charcoal, a soft steady rushing like wind in pines, close dry recording, seamless loop
+    source_id kettle_simmer
+    spl 42
+    volume follow simmer 0to1 0to1
+    distance_model free_field_v1
+    visual sphere
+
+on shoji_slide gen a paper shoji screen sliding open along a smooth wooden track, a light soft rumble ending in a gentle tap, close dry recording
+    source_id shoji_slide
+    spl 48
+    duration 1.5
+    cooldown 0.6
+    distance_model free_field_v1
+    variants 2
+    visual sphere
+
+loop gen autumn bell crickets chirping in a moss garden at dusk, delicate ringing pulses with pauses, field recording, no birds, seamless loop
+    source_id bell_crickets
+    spl 38
+    volume follow dusk 0.2to1 0to1
+    distance_model free_field_v1
+    visual sphere
+
+loop gen tall bamboo culms creaking and leaves rustling in a light wind, gentle woody knocks, outdoor recording, seamless loop
+    source_id bamboo_wind
+    spl 42
+    distance_model free_field_v1
+    visual sphere
+
+on koi_splash gen a large koi breaking the surface of a still pond with one soft splash, close outdoor recording
+    source_id koi_splash
+    spl 50
+    duration 1.5
+    cooldown 1
+    distance_model free_field_v1
+    variants 3
+    visual sphere
+
+on rin_bowl gen a small Japanese brass rin singing bowl struck once with a padded stick, one long pure singing tone slowly wavering as it fades, close dry recording
+    radius 0.15
+    spl 52
+    cooldown 1
+    distance_model free_field_v1
+    visual sphere
