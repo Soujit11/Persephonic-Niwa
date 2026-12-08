@@ -29,7 +29,7 @@ function updateBasin(dt){basinT+=dt;const k=Math.min(1,basinT/1.4);basinRing.sca
 function updateLanterns(dt,t){const dark=Math.max(smooth(.2,.75,dusk),night);
   for(const L of LANTERNS){if(!L.lit){L.light.intensity=0;L.pm.emissiveIntensity=0;L.fl.material.opacity=0;L.halo.material.opacity=0;continue}
     L.litT+=dt;const on=Math.min(1,L.litT/.3),fl=.88+.08*Math.sin(t*13.7+L.fire.x)+.05*Math.sin(t*23.1+1.3)+.04*Math.sin(t*7.3);
-    L.light.intensity=on*fl*(.6+2.4*dark);L.pm.emissiveIntensity=on*fl*(.8+1.8*dark);L.fl.material.opacity=on*.9;L.fl.scale.set(.05*fl,.08*fl,1);L.halo.material.opacity=on*fl*(.08+.32*dark)}}
+    L.light.intensity=on*(.95+.05*Math.sin(t*1.7+L.fire.x))*(.6+2.4*dark);L.pm.emissiveIntensity=on*fl*(.8+1.8*dark);L.fl.material.opacity=on*.9;L.fl.scale.set(.05*fl,.08*fl,1);L.halo.material.opacity=on*fl*(.08+.32*dark)}}
 
 /* ---------- the tea house through the day ---------- */
 const _kp=new THREE.Vector3(),_kh=new THREE.Vector3();let lastSteam=0;
@@ -37,7 +37,7 @@ function updateTea(dt,t){
   playerInside=inRoom(renderer.xr.isPresenting?(renderer.xr.getCamera().getWorldPosition(_kh),_kh):camera.position);
   shojiOpen+=(shojiTarget-shojiOpen)*Math.min(1,dt*3.2);for(const s of shoji)s.m.position.x=lerp(s.x0,s.x1,shojiOpen);
   // the charcoal glows and slowly burns down
-  if(fireLit){fireT+=dt;fuel=Math.max(0,fuel-dt/360);const on=Math.min(1,fireT/1.6),f=Math.min(1,fuel*1.3),fl=.85+.1*Math.sin(t*7.3)+.06*Math.sin(t*13.1+1);
+  if(fireLit){fireT+=dt;fuel=Math.max(0,fuel-dt/360);const on=Math.min(1,fireT/1.6),f=Math.min(1,fuel*1.3),fl=.93+.04*Math.sin(t*1.3)+.03*Math.sin(t*2.9+1);
     const glow=on*Math.max(.1,f);fireLight.intensity=(.3+2.2*glow)*fl;fireGlow.material.opacity=(.1+.35*glow)*fl;charM.emissiveIntensity=glow*(.55+.2*Math.sin(t*2.1));
     if(Math.random()<dt*1.2*f)puff(HEARTH.clone().add(V3(rand(-.1,.1),.05,rand(-.1,.1))),'#ffb060',.012,.3,.3,.8,.8);if(fuel<=0)fireLit=false}
   else{fireLight.intensity=0;fireGlow.material.opacity=0;charM.emissiveIntensity=0}
@@ -48,8 +48,8 @@ function updateTea(dt,t){
     if(kettleHeld==='vr'){kettle.getWorldPosition(_kh);_kh.y+=.13;const bp=rTip&&rTip.distanceTo(_kh)<.8?rTip:null;
       if(bp){kettleLost=0;kettle.position.copy(tea.worldToLocal(_kp.copy(bp)));kettle.position.y-=.13}else if((kettleLost+=dt)>2){hangKettle();kettleState='boiled';kettleT=30}}
     const K=kettle.position,hd=Math.hypot(K.x-CUP_L.x,K.z-CUP_L.z);
-    if(hd<.3&&K.y>CUP_L.y+.05&&K.y<CUP_L.y+.6)startPour();else if(kettleHeldT>45){hangKettle();kettleState='boiled';kettleT=30}}
-  else if(kettleState==='pouring'){kettleT+=dt;const tilt=Math.min(1,kettleT/.5)*(kettleT<2.5?1:Math.max(0,1-(kettleT-2.5)*2.5));kettle.rotation.z=-.8*tilt;
+    if(hd<.24&&K.y>CUP_L.y+.05&&K.y<CUP_L.y+.6){if((pourDwell+=dt)>.35)startPour()}else{pourDwell=0;if(kettleHeldT>45){hangKettle();kettleState='boiled';kettleT=30}}}
+  else if(kettleState==='pouring'){kettleT+=dt;kettle.position.lerpVectors(pourFrom,pourTo,smooth(0,.45,kettleT));const tilt=Math.min(1,kettleT/.5)*(kettleT<2.5?1:Math.max(0,1-(kettleT-2.5)*2.5));kettle.rotation.z=-.8*tilt;
     if(kettleT>.45&&kettleT<2.5){cupFill=Math.min(1,cupFill+dt/1.9);const sp=tea.worldToLocal(kettle.localToWorld(_kp.copy(SPOUT_L)));pourLine.visible=true;pourLine.position.copy(sp);pourLine.scale.y=Math.max(.02,sp.y-(CUP_L.y+.015+.045*cupFill))}
     else pourLine.visible=false;
     if(kettleT>3.1){kettleState='idle';teaWarm=1;hangKettle()}}
@@ -95,6 +95,12 @@ if(new URLSearchParams(location.search).has('vrtest'))window.__dbg={THREE,render
   get tutStep(){return tutorialOn()?TUT[tut.i].id:null},get hoverName(){return hoverItem&&hoverItem.name},get rTip(){return rTip},get rakeOn(){return rake.on},
   get rung(){return rung},set rung(v){rung=v;applyQuality()},set perfHold(v){perfHold=v},get gardenVisible(){return garden.visible},
   // the revival
+  // round 10: the rake's hover and progress circle, glints, the reticle's colour, the floor's hysteresis, groove continuity
+  get rakeHead(){return rakeG.position},get ensoA(){return ensoA},get glints(){return GLINTS.filter(g=>g.s.visible).length},retCol:()=>reticles.map(r=>r.visible?r.material.color.getHex():null),
+  floorTest(x,z,fy){const s=floorY;floorY=fy;const v=floorUnder(x,z);floorY=s;return v},
+  groove(z,x0,x1){const img=gbx.getImageData(0,0,GW,GH).data,win=Math.ceil(.16*PXM);let ok=0,n=0;
+    for(let s=0;s<60;s++){const x=lerp(x0,x1,(s+.5)/60);if(onIsland(x,z,.2))continue;const [gx,gy]=toG(x,z),c=Math.round(gx);let dark=0,prev=false;
+      for(let dy=-win;dy<=win;dy++){const yy=Math.round(gy)+dy;if(yy<0||yy>=GH)continue;const d=img[(yy*GW+c)*4]<80;if(d&&!prev)dark++;prev=d}n++;if(dark>=4)ok++}return n?ok/n:0},
   get lifeMean(){return lifeMean},lifeHere,get litterCleared(){return litterCleared},get litterTotal(){return LITTER.length},get clarity(){return clarity},get bloomed(){return bloomed},
   get bambooF(){return bambooF},get mapleV(){return MV.reduce((a,m)=>a+m.v,0)/MV.length},mapleOne:i=>MV[i].v,get fernCount(){return FERNS.length},canGrow,get fireflyGlow(){return fireflies.visible?smooth(.55,1,dusk)*(.12+.88*litCount()/LANTERNS.length):0},DEV,get hz(){return renderer.xr.getSession()?.frameRate},get shadowSize(){return sun.shadow.mapSize.x},get shadowType(){return renderer.shadowMap.type},handLights,
   // lay out every lesson and tea-room tip in both wordings; report any that overflow or run long
@@ -117,9 +123,9 @@ renderer.setAnimationLoop((time,frame)=>{
   const dt=Math.min(clock.getDelta(),SLOW?.4:.05),t=time*.001;uTime.value=t;
   if(!renderer.xr.isPresenting)controls.update();
   collectPoints(frame);if(frame){readSticks(frame,dt);followGround(dt);unstick(dt);updatePresses(dt)}
-  updateRakeIdle(dt);flushGravel();
+  updateRakeIdle(dt);updateEnso(dt);flushGravel();
   const pct=Math.round(raked*100);if(pct!==lastPct){lastPct=pct;rakedEl.textContent=pct+'%'}
-  updateTime(dt);updateLanterns(dt,t);updateBell(dt,t);updateSpring(dt,t);updateRevival(dt);updateKoi(dt,t);updateFood(dt,t);updateRipples(dt);
+  updateTime(dt);updateLanterns(dt,t);updateBell(dt,t);updateSpring(dt,t);updateRevival(dt);updateGlints(dt,t);updateKoi(dt,t);updateFood(dt,t);updateRipples(dt);
   updateTea(dt,t);updateBasin(dt);updatePuffs(dt);updateLeaves(dt,t);updateFireflies(t);
   updatePlayer(dt);updateListener();updateAmbience(dt);updateSatie();updateHover(t);updateReticles();vrGuide(dt,t);
   governPerf(dt,frame);updateVignette(dt);updateSealed();if(shadowsDue())renderer.shadowMap.needsUpdate=true;
@@ -152,7 +158,7 @@ if(new URLSearchParams(location.search).has('audiolab')){
   window.__audioLab={names:Object.keys(LAB),async render(name,secs=4,rate=44100){
     const keep={AC,master,insideBus,verbOut,verbRoom,noiseBuf,gravelB,chirpB,muted,RENDER};
     const off=new OfflineAudioContext(2,Math.ceil(rate*secs),rate);
-    AC=off;noiseBuf=gravelB=chirpB=null;muted=false;RENDER=true;buildBuses(off.destination);master.gain.value=.8;insideBus.gain.value=1;
+    AC=off;noiseBuf=gravelB=chirpB=null;muted=false;RENDER=true;buildBuses(off.destination);master.gain.value=MASTER;insideBus.gain.value=1;
     try{LAB[name]()}finally{({AC,master,insideBus,verbOut,verbRoom,noiseBuf,gravelB,chirpB,muted,RENDER}=keep)}
     const buf=await off.startRendering(),L=buf.getChannelData(0),R=buf.getChannelData(1),n=L.length,i16=new Int16Array(n*2);let peak=0,ss=0;
     for(let i=0;i<n;i++){const a=L[i],b=R[i];peak=Math.max(peak,Math.abs(a),Math.abs(b));ss+=a*a+b*b;i16[2*i]=Math.max(-1,Math.min(1,a))*32767;i16[2*i+1]=Math.max(-1,Math.min(1,b))*32767}
@@ -176,7 +182,7 @@ for(const o of scene.children.slice(OUTDOOR_FROM,OUTDOOR_TO)){let lit=false;o.tr
 scene.add(garden);
 let sealed=false;
 function updateSealed(){const s=playerInside&&shojiOpen<.02&&shojiTarget===0;if(s!==sealed){sealed=s;garden.visible=!s;renderer.shadowMap.needsUpdate=true}}
-window.__niwa={
+window.__niwa={loud:measureLoud,
   // a player's-eye camera (field of view in degrees, vertical), and what the last frame cost
   eye(p,t,fov=90){camera.fov=fov;camera.updateProjectionMatrix();camera.position.set(...p);controls.target.set(...t);controls.update()},
   spots(){const v=w=>[w.x,w.y,w.z];return {teaStand:[v(STAND.clone().setY(STAND.y+1.6)),v(SEAT_LOOK)],teaSeat:[v(SEAT),v(SEAT_LOOK)],engawa:[v(ENGAWA.clone().setY(ENGAWA.y+1.6)),v(SHOJI_OUT)]}},

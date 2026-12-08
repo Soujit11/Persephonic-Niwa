@@ -45,7 +45,7 @@ $('stage').appendChild(renderer.domElement);
 
 const FOG_DAY=new THREE.Color('#d8d3c5'),FOG_DUSK=new THREE.Color('#a98f8c'),FOG_NIGHT=new THREE.Color('#1b2030');
 const scene=new THREE.Scene();scene.fog=new THREE.FogExp2(FOG_DAY.clone(),.03);
-const camera=new THREE.PerspectiveCamera(62,innerWidth/innerHeight,.02,220);
+const camera=new THREE.PerspectiveCamera(62,innerWidth/innerHeight,.05,220);
 camera.position.set(1.4,1.75,3.4);
 const controls=new OrbitControls(camera,renderer.domElement);
 controls.target.set(-1.2,.7,-4.2);controls.enableDamping=true;controls.maxPolarAngle=1.52;controls.minDistance=.4;controls.maxDistance=14;controls.enablePan=false;controls.update();

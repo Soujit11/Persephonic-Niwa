@@ -114,12 +114,20 @@ window.__vrtest={lines,get result(){return {pass,fail,done:document.title.starts
   await goTo(V(-3.4,0,-2.55));await face(V(-3.4,0,-6));
   const sweep=async z=>{await awake();aim(R,hand(),V(D.GRAVEL.x0+.35,0,z));await wait(80);R.updateButtonValue('trigger',1);
     for(let k=0;k<=14;k++){aim(R,hand(),V(D.GRAVEL.x0+.35+(D.GRAVEL.x1-D.GRAVEL.x0-.7)*k/14,0,z));await wait(T(70))}R.updateButtonValue('trigger',0);await wait(T(150))};
+  // the rake hovers where the right hand points before you hold the trigger
+  {const P=V(D.GRAVEL.x0+1.2,0,-3.5);await awake();aim(R,hand(),P);await wait(T(500));const h=D.rakeHead;
+   check('pointing at the gravel brings the rake over that spot', Math.hypot(h.x-P.x,h.z-P.z)<.35&&h.y>.08, 'off by '+f2(Math.hypot(h.x-P.x,h.z-P.z))+' m, '+f2(h.y)+' m up')}
+  // a slow, fine sweep like a real hand: the grooves must stay whole behind the rake
+  {const z=-3.65;await awake();aim(R,hand(),V(D.GRAVEL.x0+.35,0,z));await wait(80);R.updateButtonValue('trigger',1);
+   for(let k=0;k<=40;k++){aim(R,hand(),V(D.GRAVEL.x0+.35+(D.GRAVEL.x1-D.GRAVEL.x0-.7)*k/40,0,z));await wait(T(45))}R.updateButtonValue('trigger',0);await wait(T(200));
+   const g=D.groove(z,D.GRAVEL.x0+.6,D.GRAVEL.x1-.6);check('raked grooves stay whole behind the rake', g>.75, Math.round(g*100)+'% of the stroke shows all five tines');
+   check('a progress circle shows beside the rake', D.ensoA>.4, f2(D.ensoA))}
   {const c0=D.coverDone;await sweep(-3.35);check('holding the trigger at the gravel rakes it', D.coverDone>c0+20, (D.coverDone-c0)+' cells');
    check('the rake comes to your hand while raking', true);
    check('the rake lesson ends', await until(()=>D.tutStep===null,T(5000)), D.tutStep)}
   {const p0=head().p.clone();await stepTo(V(-3.4,0,-5.0));check('you cannot step onto the gravel', head().p.distanceTo(p0)<.05);
    check('…with a gentle hint', D.lastHint&&/gravel/.test(D.lastHint[0]), D.lastHint&&D.lastHint[0])}
-  for(const z of [-3.65,-3.95,-4.25,-4.55,-4.85]){await sweep(z)}
+  for(const z of [-3.95,-4.25,-4.55,-4.85]){await sweep(z)}
   for(const w of [V(0,0,-2.6),V(0,0,-8.4),V(-3.4,0,-8.65)])await goTo(w);await face(V(-3.4,0,-5));   // round the gravel's east edge to its far side
   for(const z of [-7.85,-7.55,-7.25,-6.95,-6.65,-6.35]){if(D.raked>=.3)break;await sweep(z)}
   check('enough of the gravel gets raked', D.raked>=.3, Math.round(D.raked*100)+'%');
@@ -137,7 +145,8 @@ window.__vrtest={lines,get result(){return {pass,fail,done:document.title.starts
   {const P=D.plug.position.clone();put(R,P);await wait(250);check('the plug glows when within reach', D.hoverName==='spring plug', D.hoverName||'nothing');
    await tap(R);check('the trigger at the plug wakes the spring', await until(()=>D.waterOn,T(1500)));park();
    check('water starts to run', await until(()=>D.flowT>.5,T(6000)), f2(D.flowT));
-   check('the guide invites you to grow the moss', await until(()=>D.lastHint&&/moss is waking/.test(D.lastHint[0]),T(4000)), D.lastHint&&D.lastHint[0]);
+   check('the guide invites you to grow the moss', await until(()=>D.lastHint&&/moss can grow/.test(D.lastHint[0]),T(4000)), D.lastHint&&D.lastHint[0]);
+   check('green glints show where moss can grow', await until(()=>D.glints>0,T(9000)), D.glints+' showing');
    check('the shishi-odoshi fills, tips and knocks', await until(()=>D.soKnocks>0,T(20000)), D.soPhase)}
   // ---------- 3b. the garden comes back ----------
   check('the pond clears once the spring runs', await until(()=>D.clarity>.6,T(40000)), 'clarity '+f2(D.clarity));
@@ -145,7 +154,9 @@ window.__vrtest={lines,get result(){return {pass,fail,done:document.title.starts
   check('the bamboo freshens', D.bambooF>.4, f2(D.bambooF));
   {const h=head().p;let spot=null;for(let k=0;k<240&&!spot;k++){const a=k*.61,r=1.1+(k%6)*.25,x=h.x+Math.cos(a)*r,z=h.z+Math.sin(a)*r;if(D.canGrow(x,z))spot=V(x,0,z)}
    check('there is bare moss within reach', !!spot, spot?[spot.x,spot.z].map(f2):'none');
-   if(spot){const f0=D.fernCount,l0=D.lifeHere(spot.x,spot.z);await awake();aim(R,hand(),spot);await wait(80);R.updateButtonValue('trigger',1);await wait(T(2600));R.updateButtonValue('trigger',0);await wait(T(300));
+   if(spot){const f0=D.fernCount,l0=D.lifeHere(spot.x,spot.z);await awake();aim(R,hand(),spot);await wait(T(300));
+     {const ri=D.ctrls.findIndex(c=>c.userData.src&&c.userData.src.handedness==='right'),col=D.retCol()[ri];check('the right ring turns green over moss that can grow', col===0x9edb6e, col===null?'hidden':'#'+col.toString(16))}
+     R.updateButtonValue('trigger',1);await wait(T(2600));R.updateButtonValue('trigger',0);await wait(T(300));
      check('holding the right trigger over bare moss grows ferns', D.fernCount>=f0+3, (D.fernCount-f0)+' grown');
      check('the moss greens around what you grow', await until(()=>D.lifeHere(spot.x,spot.z)>l0+.3,T(10000)), f2(l0)+' -> '+f2(D.lifeHere(spot.x,spot.z)));park()}}
   {let mi=0,best=1e9;const h=head().p;D.MAPLES.forEach((m,i)=>{const d=Math.hypot(m.x-h.x,m.z-h.z);if(d<best){best=d;mi=i}});const m=D.MAPLES[mi],v0=D.mapleOne(mi);
@@ -169,6 +180,10 @@ window.__vrtest={lines,get result(){return {pass,fail,done:document.title.starts
   check('fireflies come out with the lanterns lit', await until(()=>D.fireflyGlow>.3,T(30000)), f2(D.fireflyGlow));
   check('by night the whole garden has greened', await until(()=>D.lifeHere(1.5,-1)>.6&&D.mapleV>.7,T(40000)), 'moss '+f2(D.lifeHere(1.5,-1))+', maples '+f2(D.mapleV));
   // ---------- 5. the tea house ----------
+  {const W=(x,z)=>D.L2W(x,0,z),o=W(1,2.47),f=W(1,2.75),s=W(1.68,0);
+   check('leaning out past the veranda edge keeps the floor', Math.abs(D.floorTest(o.x,o.z,.4)-.4)<.01, f2(D.floorTest(o.x,o.z,.4)));
+   check('stepping right off it lowers the floor', D.floorTest(f.x,f.z,.4)<.1, f2(D.floorTest(f.x,f.z,.4)));
+   check('walking beside the tea house does not lift you', D.floorTest(s.x,s.z,0)<.1, f2(D.floorTest(s.x,s.z,0)))}
   {const E=D.ENGAWA;await goTo(V(E.x,0,E.z),.4);check('you can step up onto the veranda', Math.abs(D.floorY-.4)<.08, 'floor '+f2(D.floorY));
    const p0=head().p.clone();await stepTo(D.L2W(0,.42,0));check('a closed shoji keeps you out', !D.playerInside&&head().p.distanceTo(p0)<.05);
    put(R,D.SHOJI_OUT.clone());await wait(250);await tap(R);check('the trigger at the shoji slides it open', await until(()=>D.shojiOpen>.9,T(3000)), f2(D.shojiOpen));park();
@@ -177,8 +192,12 @@ window.__vrtest={lines,get result(){return {pass,fail,done:document.title.starts
   {window.__niwa.touch('shoji');check('with the shoji shut, the garden outside is not drawn', await until(()=>!D.gardenVisible,T(5000)), 'shoji '+f2(D.shojiOpen));
    window.__niwa.touch('shoji');check('opening the shoji brings the garden back at once', await until(()=>D.gardenVisible,T(1500)));await until(()=>D.shojiOpen>.9,T(4000))}
   {await face(D.L2W(0,1,-3));Lc.updateAxes('thumbstick',0,-1);await wait(T(2500));Lc.updateAxes('thumbstick',0,0);await wait(T(400));const l=local(head().p);
-   check('inside, the walls stop you', D.playerInside&&Math.abs(l.z)<1.3, 'local '+[l.x,l.z].map(f2));
-   const far=D.L2W(0,0,-5);aim(Lc,lhand(),far);await wait(200);await tap(Lc);await wait(300);check('a step aimed through the wall stays inside', D.playerInside);park()}
+   check('inside, the walls stop you', D.playerInside&&Math.abs(l.z)<1.42, 'local '+[l.x,l.z].map(f2));
+   const far=D.L2W(0,0,-5);aim(Lc,lhand(),far);await wait(200);await tap(Lc);await wait(300);check('a step aimed through the wall stays inside', D.playerInside);park();
+   // the alcove: close enough to reach the bell bowl, without the view dimming or being moved
+   await stepTo(D.L2W(.62,.42,-1.18));const a=local(head().p);await wait(T(4500));const b=local(head().p);
+   check('you can stand at the alcove', D.playerInside&&a.z<-.95, 'local '+[a.x,a.z].map(f2));
+   check('…without the view dimming or being moved', D.vigA<.3&&Math.hypot(a.x-b.x,a.z-b.z)<.05, 'dim '+f2(D.vigA)+', moved '+f2(Math.hypot(a.x-b.x,a.z-b.z)))}
   {await goTo(D.L2W(.15,.42,.3),.3);await face(D.HEARTH);put(R,D.HEARTH.clone());await wait(250);await tap(R);check('the trigger at the charcoal lights the hearth', await until(()=>D.fireLit,T(1500)));park();
    put(R,D.KETTLE.clone());await wait(250);await tap(R);check('the kettle starts heating', await until(()=>D.kettleState==='heating',T(1500)), D.kettleState);park();
    check('the kettle comes to the boil', await until(()=>D.kettleState==='boiled',T(16000)), D.kettleState);

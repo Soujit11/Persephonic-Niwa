@@ -44,16 +44,16 @@ const shojiM=new THREE.MeshStandardMaterial({map:SHOJI_TEX,roughness:.92,emissiv
   // the hearth frame
   for(const [dx,dz,w,d] of [[0,-.33,.72,.06],[0,.33,.72,.06],[-.33,0,.06,.6],[.33,0,.06,.6]])b.add(new THREE.BoxGeometry(w,.03,d),M.lacquer,V3(IRORI.x+dx,F+.012,IRORI.z+dz));
   b.bake(tea)}
-{const t=new THREE.Mesh(new THREE.PlaneGeometry(2.84,2.84).rotateX(-Math.PI/2),new THREE.MeshStandardMaterial({map:TATAMI_TEX,roughness:.9}));t.position.y=F+.003;t.receiveShadow=true;tea.add(t);
+{const t=new THREE.Mesh(new THREE.PlaneGeometry(2.84,2.84).rotateX(-Math.PI/2),new THREE.MeshStandardMaterial({map:TATAMI_TEX,roughness:.9,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-2}));t.position.y=F+.006;t.receiveShadow=true;tea.add(t);
   const ceil=new THREE.Mesh(new THREE.PlaneGeometry(2.9,2.9).rotateX(Math.PI/2),MAT(0xffffff,.7,0,{map:PLANK_TEX}));ceil.position.y=2.5;tea.add(ceil);
   const roof=new THREE.Mesh(roofGeo(4.5,5.0,.52,.2,18),M.tile);roof.position.set(0,2.62,.42);roof.castShadow=true;tea.add(roof);
   const soffit=new THREE.Mesh(roofGeo(4.5,5.0,.52,.2,18),MAT(0x6d5440,.8,0,{side:THREE.BackSide}));soffit.position.set(0,2.575,.42);tea.add(soffit);
   bx(.12,.1,.62,0,2.62+2.25*.52+.02,.42,M.tile,tea);
   // a round window on the side wall, and a low one opposite
-  const disk=new THREE.Mesh(new THREE.CircleGeometry(.42,40),shojiM);disk.position.set(-1.438,1.5,.3);disk.rotation.y=Math.PI/2;tea.add(disk);
-  const ring=new THREE.Mesh(new THREE.TorusGeometry(.43,.025,8,48),M.woodDark);ring.position.copy(disk.position);ring.position.x+=.005;ring.rotation.y=Math.PI/2;tea.add(ring);
-  const low=new THREE.Mesh(new THREE.PlaneGeometry(.9,.5),shojiM);low.position.set(1.438,1.05,.55);low.rotation.y=-Math.PI/2;tea.add(low);
-  const scroll=new THREE.Mesh(new THREE.PlaneGeometry(.42,1.1),new THREE.MeshStandardMaterial({map:ENSO_TEX,roughness:.9}));scroll.position.set(.875,1.5,-1.435);tea.add(scroll);
+  const disk=new THREE.Mesh(new THREE.CircleGeometry(.42,40),shojiM);disk.position.set(-1.428,1.5,.3);disk.rotation.y=Math.PI/2;tea.add(disk);
+  const ring=new THREE.Mesh(new THREE.TorusGeometry(.43,.025,8,48),M.woodDark);ring.position.copy(disk.position);ring.position.x+=.004;ring.rotation.y=Math.PI/2;tea.add(ring);
+  const low=new THREE.Mesh(new THREE.PlaneGeometry(.9,.5),shojiM);low.position.set(1.428,1.05,.55);low.rotation.y=-Math.PI/2;tea.add(low);
+  const scroll=new THREE.Mesh(new THREE.PlaneGeometry(.42,1.1),new THREE.MeshStandardMaterial({map:ENSO_TEX,roughness:.9}));scroll.position.set(.875,1.5,-1.428);tea.add(scroll);
   const step=new THREE.Mesh(ROCK_GEOS[1],M.granite);step.position.set(0,.06,2.56);step.scale.set(.44,.15,.3);step.castShadow=true;tea.add(step);
   for(const s of [-1,1]){bx(.09,.025,.22,s*.07,.205,2.56,M.woodLight,tea);bx(.005,.03,.005,s*.07,.225,2.6,M.rope,tea,false)}}
 // shoji: four panels; the middle two slide behind the outer ones
@@ -111,4 +111,4 @@ const ZABU_P=L2W(ZABU.x,F+.1,ZABU.z),HEARTH=L2W(IRORI.x,F+.08,IRORI.z),RIN=L2W(.
 const SHOJI_OUT=L2W(0,F+.9,1.62),SHOJI_IN=L2W(0,F+.9,1.28),FURIN=new THREE.Vector3(),CAT=new THREE.Vector3();
 furinG.getWorldPosition(FURIN);FURIN.y-=.1;
 const inRoom=P=>{const [lx,lz]=teaLocal(P.x,P.z);return Math.abs(lx)<1.44&&Math.abs(lz)<1.44&&P.y>F-.25&&P.y<F+2.7};
-const ROOM_IN={x:1.12,z:1.12};
+const ROOM_IN={x:1.34,z:1.34};

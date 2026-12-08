@@ -127,19 +127,19 @@ const PXM=GW/(GRAVEL.x1-GRAVEL.x0);       // canvas pixels per metre
 let gDirty=false,gUpT=0,raked=0;
 for(const is of ISLANDS){const [cx,cy]=toG(is.x,is.z),r0=(is.r+.05)*PXM;
   for(const [ctx,fill] of [[gcx,speckle],[gbx,bumpSpeck]]){ctx.fillStyle=fill;ctx.beginPath();ctx.ellipse(cx,cy,r0+.36*PXM,(r0+.36*PXM)*.92,0,0,6.283);ctx.fill()}
-  for(let k=0;k<5;k++){const r=r0+(.035+k*.065)*PXM;gbx.lineWidth=3;gbx.strokeStyle='#3c3c3c';gbx.beginPath();gbx.ellipse(cx,cy,r,r*.92,0,0,6.283);gbx.stroke();
-    gcx.lineWidth=2.4;gcx.strokeStyle='rgba(112,104,92,.55)';gcx.beginPath();gcx.ellipse(cx,cy,r,r*.92,0,0,6.283);gcx.stroke();
+  for(let k=0;k<5;k++){const r=r0+(.035+k*.065)*PXM;gbx.lineCap='round';gbx.lineWidth=3.2;gbx.strokeStyle='#363636';gbx.beginPath();gbx.ellipse(cx,cy,r,r*.92,0,0,6.283);gbx.stroke();
+    gcx.lineWidth=2.6;gcx.strokeStyle='rgba(98,90,78,.62)';gcx.beginPath();gcx.ellipse(cx,cy,r,r*.92,0,0,6.283);gcx.stroke();
     if(k<4){const r2=r+.0325*PXM;gbx.lineWidth=2.6;gbx.strokeStyle='#c4c4c4';gbx.beginPath();gbx.ellipse(cx,cy,r2,r2*.92,0,0,6.283);gbx.stroke();
       gcx.lineWidth=2;gcx.strokeStyle='rgba(236,232,222,.5)';gcx.beginPath();gcx.ellipse(cx,cy,r2,r2*.92,0,0,6.283);gcx.stroke()}}}
 function rakeStroke(ax,az,bx_,bz_){
   const dx=bx_-ax,dz=bz_-az,L=Math.hypot(dx,dz);if(L<.004)return 0;
   const ux=dx/L,uz=dz/L,px=-uz,pz=ux,half=.15;
   const [a0,a1]=toG(ax,az),[b0,b1]=toG(bx_,bz_);
-  for(const [ctx,fill] of [[gcx,speckle],[gbx,bumpSpeck]]){ctx.lineCap='round';ctx.strokeStyle=fill;ctx.lineWidth=half*2*PXM+3;ctx.beginPath();ctx.moveTo(a0,a1);ctx.lineTo(b0,b1);ctx.stroke()}
+  for(const [ctx,fill] of [[gcx,speckle],[gbx,bumpSpeck]]){ctx.lineCap='butt';ctx.strokeStyle=fill;ctx.lineWidth=half*2*PXM+3;ctx.beginPath();ctx.moveTo(a0,a1);ctx.lineTo(b0,b1);ctx.stroke()}
   for(let k=-2;k<=2;k++){const o=k*.065;
     const [g0,g1]=toG(ax+px*o,az+pz*o),[h0,h1]=toG(bx_+px*o,bz_+pz*o);
-    gbx.lineWidth=3;gbx.strokeStyle='#3c3c3c';gbx.beginPath();gbx.moveTo(g0,g1);gbx.lineTo(h0,h1);gbx.stroke();
-    gcx.lineWidth=2.4;gcx.strokeStyle='rgba(112,104,92,.55)';gcx.beginPath();gcx.moveTo(g0,g1);gcx.lineTo(h0,h1);gcx.stroke();
+    gbx.lineCap='round';gbx.lineWidth=3.2;gbx.strokeStyle='#363636';gbx.beginPath();gbx.moveTo(g0,g1);gbx.lineTo(h0,h1);gbx.stroke();
+    gcx.lineWidth=2.6;gcx.strokeStyle='rgba(98,90,78,.62)';gcx.beginPath();gcx.moveTo(g0,g1);gcx.lineTo(h0,h1);gcx.stroke();
     if(k<2){const o2=o+.0325,[r0,r1]=toG(ax+px*o2,az+pz*o2),[s0,s1]=toG(bx_+px*o2,bz_+pz*o2);
       gbx.lineWidth=2.6;gbx.strokeStyle='#c4c4c4';gbx.beginPath();gbx.moveTo(r0,r1);gbx.lineTo(s0,s1);gbx.stroke();
       gcx.lineWidth=2;gcx.strokeStyle='rgba(236,232,222,.5)';gcx.beginPath();gcx.moveTo(r0,r1);gcx.lineTo(s0,s1);gcx.stroke()}}

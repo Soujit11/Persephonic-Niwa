@@ -24,6 +24,9 @@ const lifeIdx=(x,z)=>{const i=Math.floor((x-LIFE.x0)/LIFE_C),j=Math.floor((z-LIF
 function seedLife(x,z,r,v){const k0=lifeIdx(x,z);if(k0<0)return;const i0=k0%LIFE_N,j0=(k0/LIFE_N)|0,n=Math.ceil(r/LIFE_C);
   for(let dj=-n;dj<=n;dj++)for(let di=-n;di<=n;di++){const i=i0+di,j=j0+dj;if(i<0||j<0||i>=LIFE_N||j>=LIFE_N)continue;const d=Math.hypot(di,dj)*LIFE_C;if(d>r)continue;
     const k=j*LIFE_N+i;lifeSrc[k]=Math.max(lifeSrc[k],v*(1-.35*d/r))}}
+function boostLife(x,z,r,v){const k0=lifeIdx(x,z);if(k0<0)return;const i0=k0%LIFE_N,j0=(k0/LIFE_N)|0,n=Math.ceil(r/LIFE_C);
+  for(let dj=-n;dj<=n;dj++)for(let di=-n;di<=n;di++){const i=i0+di,j=j0+dj;if(i<0||j<0||i>=LIFE_N||j>=LIFE_N)continue;const d=Math.hypot(di,dj)*LIFE_C;if(d>r)continue;
+    const k=j*LIFE_N+i,w=v*(1-d/r);if(w>lifeV[k]){lifeV[k]=w;lifeBytes[k]=w*255|0}}lifeTex.needsUpdate=true}
 const lifeHere=(x,z)=>{const k=lifeIdx(x,z);return k<0?0:Math.max(lifeV[k],lifeU.uLifeFloor.value)};
 // where water brings life: the pond's banks and the line of the spring down to it
 const BANK=[];for(let k=0;k<LIFE_N*LIFE_N;k++){const x=LIFE.x0+(k%LIFE_N+.5)*LIFE_C,z=LIFE.z0+((k/LIFE_N|0)+.5)*LIFE_C,q=pondQ(x,z);if(q>.92&&q<1.6)BANK.push(k)}
@@ -33,8 +36,8 @@ const GR_LIFE=new Int32Array(CW*CH);for(let j=0;j<CH;j++)for(let i=0;i<CW;i++)GR
 // green creeps from each fed cell to its neighbours, losing a little with each step
 function stepLife(){const N=LIFE_N;let sum=0;
   for(let j=0;j<N;j++)for(let i=0;i<N;i++){const k=j*N+i,v=lifeV[k];
-    let m=Math.max(lifeSrc[k],.952*Math.max(i>0?lifeV[k-1]:0,i<N-1?lifeV[k+1]:0,j>0?lifeV[k-N]:0,j<N-1?lifeV[k+N]:0));
-    const nv=m>v?v+(m-v)*.07:v;lifeNext[k]=nv;sum+=nv;lifeBytes[k]=nv*255|0}
+    let m=Math.max(lifeSrc[k],.958*Math.max(i>0?lifeV[k-1]:0,i<N-1?lifeV[k+1]:0,j>0?lifeV[k-N]:0,j<N-1?lifeV[k+N]:0));
+    const nv=m>v?v+(m-v)*.12:v;lifeNext[k]=nv;sum+=nv;lifeBytes[k]=nv*255|0}
   [lifeV,lifeNext]=[lifeNext,lifeV];lifeTex.needsUpdate=true;return sum/(N*N)}
 let lifeMean=0;
 
@@ -114,14 +117,26 @@ const FERNS=[];
 function canGrow(x,z){if(Math.hypot(x-SITE.x,z-SITE.z)>SITE.r-.4||inGravel(x,z,.15)||pondQ(x,z)<1.15||onBridge(x,z)||distPath(x,z)<.32)return false;
   const [tl,tz]=teaLocal(x,z);if(teaPlatform(tl,tz)!==null||Math.abs(tl)<1.9&&Math.abs(tz)<1.9)return false;const b=gardenBlocked(x,z);return b===false}
 function plantFern(x,z){if(FERNS.length>=FERN_MAX||!canGrow(x,z))return false;for(const f of FERNS)if(Math.hypot(f.p.x-x,f.p.z-z)<.24)return false;
-  const p=V3(x,groundBase(x,z),z);FERNS.push({p,ry:rand(0,6.3),sz:rand(.32,.5),t:0});fernIM.count=mossIM.count=FERNS.length;seedLife(x,z,.9,1);growSound(p.clone().setY(p.y+.2));return true}
+  const p=V3(x,groundBase(x,z),z);FERNS.push({p,ry:rand(0,6.3),sz:rand(.32,.5),t:0});fernIM.count=mossIM.count=FERNS.length;seedLife(x,z,1.1,1);boostLife(x,z,.55,.85);growSound(p.clone().setY(p.y+.2));return true}
 // grow at the point, or else at the first free place in rings around it: holding still fills a small patch
 function plantNear(x,z){if(plantFern(x,z))return true;for(const r of [.28,.5])for(let k=0;k<9;k++){const a=k*2.2+rand(0,.5);if(plantFern(x+Math.cos(a)*r,z+Math.sin(a)*r))return true}return false}
 function updateFerns(dt){let dirty=false;
-  FERNS.forEach((f,i)=>{if(f.t>3)return;f.t+=dt;dirty=true;const g=smooth(0,2.6,f.t);
+  FERNS.forEach((f,i)=>{if(f.t>1.6)return;f.t+=dt;dirty=true;const g=Math.min(1.04,smooth(0,1.1,f.t)*1.04-Math.max(0,f.t-1.1)*.08);
     _vm.compose(f.p,_vq.setFromEuler(_ve.set(0,f.ry,0)),_vs.set(f.sz*(.25+.75*g),f.sz*g,f.sz*(.25+.75*g)));fernIM.setMatrixAt(i,_vm);
     _vm.compose(f.p,_vq,_vs.set(f.sz*.55*g,f.sz*.16*g,f.sz*.5*g));mossIM.setMatrixAt(i,_vm)});
   if(dirty){fernIM.instanceMatrix.needsUpdate=mossIM.instanceMatrix.needsUpdate=true}}
+
+const GLINTS=[0,1,2,3,4,5].map(()=>{const s=new THREE.Sprite(new THREE.SpriteMaterial({map:SOFT,color:0xc9f08a,transparent:true,opacity:0,depthWrite:false,blending:THREE.AdditiveBlending,fog:false,toneMapped:false}));
+  s.scale.setScalar(.16);s.visible=false;scene.add(s);return {s,p:new THREE.Vector3(),a:0,life:0,ph:Math.random()*6}});
+let glintT=0;const _gl=new THREE.Vector3(),_gd=new THREE.Vector3();
+function updateGlints(dt,t){const on=renderer.xr.isPresenting&&!playerInside&&tutAllows('rake')&&!tutorialOn()&&lifeMean<.6;
+  if(on&&(glintT-=dt)<=0){glintT=.9;const g=GLINTS.find(g=>g.life<=0);
+    if(g){const c=renderer.xr.getCamera();c.getWorldPosition(_gl);c.getWorldDirection(_gd);_gd.y=0;_gd.normalize();
+      for(let k=0;k<14;k++){const a=Math.atan2(_gd.x,_gd.z)+rand(-1,1),r=rand(1.3,4.2),x=_gl.x+Math.sin(a)*r,z=_gl.z+Math.cos(a)*r;
+        if(canGrow(x,z)&&lifeHere(x,z)<.45&&!FERNS.some(f=>Math.hypot(f.p.x-x,f.p.z-z)<.6)){g.p.set(x,groundBase(x,z)+.18,z);g.life=rand(5,8);g.a=0;break}}}}
+  for(const g of GLINTS){if(g.life>0){g.life-=dt;if(!on||FERNS.some(f=>f.t<.3&&Math.hypot(f.p.x-g.p.x,f.p.z-g.p.z)<.5))g.life=Math.min(g.life,.6)}
+    const want=g.life>.6?1:0;g.a+=(want-g.a)*Math.min(1,dt*(want?1.5:2.5));g.s.visible=g.a>.02;
+    if(g.s.visible){g.s.material.opacity=g.a*(.55+.25*Math.sin(t*2.3+g.ph));g.s.position.copy(g.p).setY(g.p.y+.05*Math.sin(t*1.4+g.ph));g.s.scale.setScalar(.13+.03*Math.sin(t*2.3+g.ph))}}}
 
 /* ---------- the whole revival, run a few times a second ---------- */
 let reviveT=0,lifeFloorT=.08;

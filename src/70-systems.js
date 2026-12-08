@@ -19,7 +19,7 @@ const hoverGlow=new THREE.Sprite(new THREE.SpriteMaterial({map:SOFT,color:0xfff2
 hoverGlow.renderOrder=21;hoverGlow.visible=false;scene.add(hoverGlow);
 function updateHover(t){hoverItem=null;
   if(renderer.xr.isPresenting&&rTip){let bd=1e9;const holding=kettleHeld==='vr'||foodHeld;
-    for(const it of touchables){if(!it.ok()||(holding&&!/ (hook|spot)$/.test(it.name)))continue;const P=it.getPos(),d=P.distanceTo(rTip);if(d<it.r+.06&&d<bd){bd=d;hoverItem=it;hoverGlow.position.copy(P)}}}
+    for(const it of touchables){if(!it.ok()||(holding&&!/ (hook|spot)$/.test(it.name)))continue;const P=it.getPos(),d=P.distanceTo(rTip),q=d/(it.r+.06);if(q<1&&q<bd){bd=q;hoverItem=it;hoverGlow.position.copy(P)}}}
   if(hoverItem&&hoverItem!==hoverPrev)buzzSrc(rSrc,.08,12);hoverPrev=hoverItem;
   hoverGlow.visible=!!hoverItem;if(hoverItem){hoverGlow.material.opacity=.45+.15*Math.sin(t*5);hoverGlow.scale.setScalar(.12)}}
 const presses=new Map();
@@ -36,13 +36,13 @@ function onRelease(c){const src=c.userData.src;if(src&&src.handedness!=='left')r
   if(!st.move){if(st.act<=0&&!tutorialOn()&&performance.now()-moveTipT>20000){moveTipT=performance.now();showHint('Move with your left hand.','Point it where you want to go and '+moveAct()+'.',6,null)}return}
   const h=rayHit(c);if(h)stepTo(h,src)}
 // the right hand, held: rake where it points on the gravel, call the koi where it points on the water
-function updatePresses(dt){
+function updatePresses(dt){if(!rake.on)rake.aimOn=false;
   for(const [c,st] of presses){if(st.done||st.move||!c.userData.src||playerInside)continue;
     const h=rayHit(c);if(!h)continue;const src=c.userData.src;
-    if(onGravel(h)&&tutAllows('rake')){const fresh=rakeAt(h,_ro,dt);st.act+=dt;tut.raked+=fresh;if(rake.speed>.05)buzzSrc(src,Math.min(.22,.04+rake.speed*.12),22)}
+    if(onGravel(h)&&tutAllows('rake')){if(!rake.prev||!rake.aimOn)rake.aim.copy(h);else rake.aim.lerp(h,1-Math.exp(-dt*16));rake.aimOn=true;const fresh=rakeAt(rake.aim,_ro,dt);st.act+=dt;tut.raked+=fresh;if(rake.speed>.05)buzzSrc(src,Math.min(.22,.04+rake.speed*.12),22)}
     else if(onWater(h)){attract.on=true;attract.p.set(h.x,WATER_Y,h.z);attract.t=.5;st.act+=dt;if(Math.random()<dt*2.5)ripple(h.x,h.z,.3,1.4);if(Math.random()<dt*3)buzzSrc(src,.05,15)}
     // on bare moss, holding grows ferns and moss cushions where you point, a few each second
-    else if(tutAllows('rake')&&canGrow(h.x,h.z)){st.act+=dt;st.growT=(st.growT||0)+dt;if(st.growT>.4){st.growT=0;if(plantNear(h.x,h.z))buzzSrc(src,.12,30)}}}}
+    else if(tutAllows('rake')&&canGrow(h.x,h.z)){st.act+=dt;st.growT=(st.growT||0)+dt;if(st.growT>.24){st.growT=0;if(plantNear(h.x,h.z))buzzSrc(src,.12,30)}}}}
 
 /* ---------- where the visitor may go ---------- */
 function gardenBlocked(x,z){
@@ -50,7 +50,7 @@ function gardenBlocked(x,z){
   if(inPond(x,z))return 'pond';
   if(inGravel(x,z,-.05))return 'gravel';
   const [tl,tz]=teaLocal(x,z);
-  if(Math.abs(tl)<1.62&&Math.abs(tz)<1.62){if(Math.abs(tl)<ROOM_IN.x&&Math.abs(tz)<ROOM_IN.z)return false;if(shojiTarget>0&&Math.abs(tl)<.5&&tz>.7)return false;return 'tea'}
+  if(Math.abs(tl)<1.54&&Math.abs(tz)<1.54){if(Math.abs(tl)<ROOM_IN.x&&Math.abs(tz)<ROOM_IN.z)return false;if((shojiTarget>0||shojiOpen>.35)&&Math.abs(tl)<.64&&tz>.7)return false;return 'tea'}
   const [bl,bz]=bellLocal(x,z);if(Math.abs(bl)<.98&&Math.abs(bz)<.98)return 'bell';
   for(const L of LANTERNS)if(Math.hypot(x-L.foot.x,z-L.foot.z)<.3)return 'lantern';
   if(Math.hypot(x-TSUKU.x,z-TSUKU.z)<.36)return 'lantern';
@@ -88,9 +88,11 @@ function updateReticles(){const busy=renderer.xr.isPresenting&&handBusy();ctrls.
   const left=c.userData.src&&c.userData.src.handedness==='left',st=presses.get(c);
   if(!renderer.xr.isPresenting||seated||(!left&&(busy||playerInside))){r.visible=ln.visible=false;return}
   const h=rayHit(c);r.visible=ln.visible=!!h;if(!h)return;
-  const aim=left&&st&&st.move;r.scale.setScalar(aim?1.35:1);
-  const col=left?(aim?0xffe2a8:(gardenBlocked(h.x,h.z)&&!inRoom(_cue.set(h.x,F+1,h.z))?0x9a8f80:0xfff6e0)):onGravel(h)?0xeadcc0:onWater(h)?0x9fd6e8:0xcfd8d0;
-  r.position.copy(h);r.position.y+=.02;r.material.color.setHex(col);
+  const aim=left&&st&&st.move;r.scale.setScalar(aim?1.35:1);r.rotation.y=0;r.material.opacity=.7;
+  let col=left?(aim?0xffe2a8:(gardenBlocked(h.x,h.z)&&!inRoom(_cue.set(h.x,F+1,h.z))?0x9a8f80:0xfff6e0)):onGravel(h)?0xeadcc0:onWater(h)?0x9fd6e8:0xcfd8d0;
+  if(!left&&onGravel(h)&&tutAllows('rake')){if(!st)rakeHover(h,_ro);r.scale.set(1.05,1,.32);r.rotation.y=Math.atan2(-rake.dir.x,-rake.dir.z)}
+  else if(!left&&!onWater(h)&&tutAllows('rake')){if(canGrow(h.x,h.z)){col=0x9edb6e;const pz=1.1+.12*Math.sin(performance.now()/180);r.scale.setScalar(pz);r.material.opacity=.9}else{col=0x8c8a80;r.material.opacity=.45}}
+  r.position.copy(h);r.position.y+=onGravel(h)?.04:.02;r.material.color.setHex(col);
   const a=ln.geometry.attributes.position;a.setXYZ(0,_ro.x,_ro.y,_ro.z);a.setXYZ(1,h.x,h.y+.02,h.z);a.needsUpdate=true;ln.material.color.setHex(col)})}
 
 /* ---------- the guide: words fade in near your gaze, a soft glow marks what to reach for ---------- */
@@ -195,7 +197,7 @@ function runTutorial(dt){
   tut.t+=dt;if(tut.t>1&&s.done()){tut.i++;lessonDone();if(tut.i>=TUT.length){hideHint();guideStep=0}}
   return true}
 let growTipT=0;
-const growText=()=>act()==='pinch'?'Point at bare moss and hold your pinch to help it grow.':'Point your right hand at bare moss and hold the trigger to help it grow.';
+const growText=()=>act()==='pinch'?'Point at the pale moss. Where the ring turns green, hold your pinch.':'Point your right hand at the pale moss. Where the ring turns green, hold the trigger.';
 function vrGuide(dt,t){
   if(!renderer.xr.isPresenting){xrAge=0;guideStep=0;hint=null;hintMesh.visible=false;cueGlow.visible=false;return}
   updateHint(dt,t);xrAge+=dt;if(xrAge<2)return;
@@ -204,9 +206,9 @@ function vrGuide(dt,t){
   const want=raked<RAKE_GOAL?1:!waterOn?2:(FERNS.length<3&&growTipT<30)?8:litCount()<LANTERNS.length?3:!bellRung?4:!playerInside&&!shojiTarget?5:!playerInside?6:7;
   guideIdle+=dt;
   if(want!==guideStep){guideStep=want;
-    if(want===1)showHint('The gravel remembers the wind.','Point your right hand at it and '+holdVerb()+' to rake.',13,cueGravel,Math.round(raked/RAKE_GOAL*100)+'% of the way');
-    else if(want===2)showHint('The bamboo spring is stopped.','Reach for its wooden plug and '+act()+'.',13,cuePlug);
-    else if(want===8)showHint('The moss is waking.',growText(),13,null,'Each place you grow greens the moss around it.');
+    if(want===1)showHint('The gravel remembers the wind.','Point your right hand at it and '+holdVerb()+' to rake. The rake shows where it will touch.',13,cueGravel,'The circle beside the rake fills as you go.');
+    else if(want===2)showHint('The bamboo spring is stopped.','Reach for its wooden plug and '+act()+'.',13,cuePlug,'The gravel is calm. Water will wake the moss.');
+    else if(want===8)showHint('The moss can grow again.',growText(),14,null,'Follow the green glints. Touch the thin maples to wake them too.');
     else if(want===3)showHint('Evening is coming.','Light the stone lanterns: reach for each and '+act()+'.',13,cueLantern,litCount()+' of '+LANTERNS.length+' lit');
     else if(want===4)showHint('One bell to close the day.','At the bell pavilion, reach for the rope and '+act()+'.',13,cueBell);
     else if(want===5)showHint(angleTo(SHOJI_OUT)<-.2?'Turn around. The tea house is waiting.':'The tea house is waiting.','Reach for the middle of the shoji and '+act()+' to slide it.',12,cueShoji);
@@ -223,16 +225,17 @@ let trickleGain=null,trickPan=null,rakeV=null,simmerV=null,windGain=null,gust=0,
 // the crickets sit low in the moss around the edges of the garden
 const FROGS=[[-.95,.1],[.9,-.35],[.2,.95]].map(([u,v])=>({p:V3(POND.x+u*POND.rx,WATER_Y+.05,POND.z+v*POND.rz),t:rand(2,6)}));
 const CRICKETS=[.35,1.5,2.4,3.6,4.4,5.5].map(a=>({p:V3(SITE.x+Math.cos(a)*8.6,.05,SITE.z+Math.sin(a)*8.6),t:rand(0,3)}));
+const AMB_UNDER=.45;
 function startAudio(){
   if(muted)return;if(sndBtn.textContent!=='Sound off')sndBtn.textContent='Sound off';
-  startSatie();if(AC){AC.resume();return}
-  try{AC=new (window.AudioContext||window.webkitAudioContext)();buildBuses(AC.destination);master.gain.linearRampToValueAtTime(.8,AC.currentTime+4);
-    ambBus=AC.createGain();ambBus.gain.value=SA?0:1;ambBus.connect(master);
+  if(AC){startSatie();AC.resume();return}
+  try{AC=new (window.AudioContext||window.webkitAudioContext)();buildBuses(AC.destination);master.gain.linearRampToValueAtTime(MASTER,AC.currentTime+4);startSatie();
+    ambBus=AC.createGain();ambBus.gain.value=SA?AMB_UNDER:1;ambBus.connect(master);
     // wind: soft brown noise whose brightness drifts, with gusts that also stir the wind bell
     const len=AC.sampleRate*6,buf=AC.createBuffer(1,len,AC.sampleRate),d=buf.getChannelData(0);let last=0;for(let i=0;i<len;i++){last=(last+.02*(Math.random()*2-1))/1.02;d[i]=last*3.2}
     const src=AC.createBufferSource();src.buffer=buf;src.loop=true;const lp=AC.createBiquadFilter();lp.type='lowpass';lp.frequency.value=420;
     const lfo=AC.createOscillator(),lg=AC.createGain();lfo.frequency.value=.06;lg.gain.value=220;lfo.connect(lg).connect(lp.frequency);
-    windGain=AC.createGain();windGain.gain.value=.3;src.connect(lp).connect(windGain).connect(ambBus);src.start();lfo.start();
+    windGain=AC.createGain();windGain.gain.value=.4;src.connect(lp).connect(windGain).connect(ambBus);src.start();lfo.start();
     // leaves high in the maples, only in the gusts
     {const l=AC.createBufferSource();l.buffer=nbuf();l.loop=true;const b=AC.createBiquadFilter();b.type='bandpass';b.frequency.value=5200;b.Q.value=.5;const g=AC.createGain();g.gain.value=0;l.connect(b).connect(g).connect(ambBus);l.start();windGain.leaves=g}
     // the spring's trickle at the spout (only without Satie, which has a real brook recording)
@@ -303,15 +306,17 @@ async function loadSatie(){
   try{satieMods=await Promise.all([import('satie-runtime/three'),import('satie-runtime'),import('satie-runtime/badge')]);
     credit=satieMods[2].badge({dev:false});credit.intro();if(AC&&AC.state==='running'&&!muted)startSatie();
   }catch(e){console.info('Satie sound scene not available here, using the built-in sounds.',e?.message||e)}}
+const SATIE_GAIN=1;   // Satie gains from the louder master (and the lower anchor) instead
 async function loadSatieScene(){
   const [{SatieScene},{SatieEngine}]=satieMods;const prev=statusEl.textContent;statusEl.textContent='Loading the sounds of the garden…';
-  try{const a=await SatieScene.load('./satie/scene.satie','./satie/samples.json',{seed:7,levelAnchorDb:46,engine:new SatieEngine({loopVoiceBudget:{maxRealVoices:16}})});
+  let into=null;if(AC&&master&&!RENDER){into=AC.createGain();into.gain.value=SATIE_GAIN;into.connect(master);window.__satieIn=into}
+  try{const a=await SatieScene.load('./satie/scene.satie','./satie/samples.json',{seed:7,levelAnchorDb:41,engine:new SatieEngine(into?{audioContext:AC,destination:into,loopVoiceBudget:{maxRealVoices:16}}:{loopVoiceBudget:{maxRealVoices:16}})});
     const anchor=(id,x,y,z)=>{const o=new THREE.Object3D();o.position.set(x,y,z);scene.add(o);o.updateMatrixWorld(true);a.bind(id,o,{anchor:'origin'})};
     anchor('pond',POND.x,WATER_Y+.1,POND.z);anchor('spring',SPOUT.x,SPOUT.y,SPOUT.z);anchor('teahouse',TEA.x,1.4,TEA.z);anchor('bamboo',GROVE.x,GROVE.y,GROVE.z);
     anchor('moss',SITE.x,.3,SITE.z);anchor('garden',(GRAVEL.x0+GRAVEL.x1)/2,.2,(GRAVEL.z0+GRAVEL.z1)/2);anchor('distant_pine',9.6,4,-11);
     a.bind('player',camera,{anchor:'origin'});a.bindListener(camera);
     a.signal('hearth',.5);lastHearth=.5;a.signal('birds',0);a.signal('insects',.05);
-    SA=a;window.__satie=a;if(ambBus)ambBus.gain.value=0;
+    SA=a;window.__satie=a;if(ambBus)ambBus.gain.value=AMB_UNDER;
     if(a.bindWarnings?.length)console.warn('Satie bind warnings',a.bindWarnings);
     if(!muted){SAstarted=true;await a.start()}
     if(statusEl.textContent==='Loading the sounds of the garden…')statusEl.textContent=prev;
@@ -367,11 +372,12 @@ function walk(x,y,dt){if(seated)seatOK+=dt;
   walkV.lerp(_mv,1-Math.exp(-dt*(_mv.lengthSq()?6:10)));if(walkV.lengthSq()<1e-5){walkV.set(0,0,0);return}
   c.getWorldPosition(_fg);_mn.copy(_fg).addScaledVector(walkV,dt);
   if(!inSite(_mn.x,_mn.z)&&inSite(_fg.x,_fg.z)){blockHint('edge');walkV.set(0,0,0);return}
-  const why=gardenBlocked(_mn.x,_mn.z);if(why&&!gardenBlocked(_fg.x,_fg.z)){blockHint(why);walkV.set(0,0,0);return}
+  let why=false;{const m=Math.max(1,Math.ceil(Math.hypot(_mn.x-_fg.x,_mn.z-_fg.z)/.05));for(let k=1;k<=m&&!why;k++){const u=k/m;why=gardenBlocked(_fg.x+(_mn.x-_fg.x)*u,_fg.z+(_mn.z-_fg.z)*u)}}if(why&&!gardenBlocked(_fg.x,_fg.z)){blockHint(why);walkV.set(0,0,0);return}
   shiftWorld(-walkV.x*dt,0,-walkV.z*dt);tut.walked+=walkV.length()*dt}
 // the real floor follows the ground: over the moss, onto the bridge, up onto the veranda and the tatami
+function floorUnder(x,z){const c=groundH(x,z);if(c>=floorY-.01)return c;let h=c;for(let k=0;k<6;k++){const a=k*1.0472;h=Math.max(h,groundH(x+Math.cos(a)*.24,z+Math.sin(a)*.24))}return Math.min(h,floorY)}
 function followGround(dt){if(!renderer.xr.isPresenting||seated)return;renderer.xr.getCamera().getWorldPosition(_fg);
-  const want=clamp(groundH(_fg.x,_fg.z),-.15,1),d=(want-floorY)*(1-Math.exp(-dt*6));if(Math.abs(d)<.0005)return;floorY+=d;shiftWorld(0,-d,0)}
+  const want=clamp(floorUnder(_fg.x,_fg.z),-.15,1),d=(want-floorY)*(1-Math.exp(-dt*(want>floorY?6:4)));if(Math.abs(d)<.0005)return;floorY+=d;shiftWorld(0,-d,0)}
 
 /* ---------- controller models, fingertips and the right hand's touch point ---------- */
 let ctrlModels=false;
@@ -439,12 +445,13 @@ const vignette=new THREE.Mesh(new THREE.RingGeometry(.2,1.4,48,1),new THREE.Shad
   fragmentShader:`uniform float uA;varying float vR;void main(){gl_FragColor=vec4(.05,.045,.04,smoothstep(.2,.44,vR)*uA);}`}));
 vignette.position.z=-.3;vignette.renderOrder=30;vignette.frustumCulled=false;vignette.visible=false;camera.add(vignette);scene.add(camera);
 let vigA=0,inWall=false,stuckT=0;
+function blink(){vigA=1}
 const START=V3(0,0,0);
 function unstick(dt){if(!renderer.xr.isPresenting||!baseRef)return;const c=renderer.xr.getCamera();c.getWorldPosition(_fg);
   if(seated&&!inRoom(_fg)){offY=0;seated=false;seatAt=0}
   const why=gardenBlocked(_fg.x,_fg.z),bad=(why&&why!=='lantern'&&!seated)||!inSite(_fg.x,_fg.z);
   stuckT=bad&&walkV.lengthSq()<.01?stuckT+dt:0;
-  if(stuckT>2.5){stuckT=0;let T;
+  if(stuckT>3.5){stuckT=0;blink();let T;
     if(!inSite(_fg.x,_fg.z))T=V3(SITE.x+(_fg.x-SITE.x)*.85,0,SITE.z+(_fg.z-SITE.z)*.85);
     else if(why==='tea'){T=(Math.hypot(_fg.x-STAND.x,_fg.z-STAND.z)<Math.hypot(_fg.x-ENGAWA.x,_fg.z-ENGAWA.z)&&shojiTarget?STAND:ENGAWA).clone()}
     else if(why==='pond'){const dx=_fg.x-POND.x,dz=_fg.z-POND.z,l=Math.hypot(dx/POND.rx,dz/POND.rz)||1;T=V3(POND.x+dx/l*1.4,0,POND.z+dz/l*1.4);if(gardenBlocked(T.x,T.z))T=START.clone()}

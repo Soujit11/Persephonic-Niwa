@@ -16,8 +16,14 @@ function makeIR(secs,rt,dark,taps){const sr=AC.sampleRate,n=Math.floor(sr*secs),
     for(const [at,a] of taps)d[Math.floor(sr*(at+(c?.0031:0)))]+=a*.02;
     let e=0;for(let i=0;i<n;i++)e+=d[i]*d[i];const k=1/Math.sqrt(e);for(let i=0;i<n;i++)d[i]*=k}   // unit energy: the tail carries as much as it is sent
   return b}
+const MASTER=1.5;   // was .8
+let outMeter=null;
+// the garden's output level over a few seconds, for checking loudness on a real device: await __niwa.loud()
+async function measureLoud(ms=4000){if(!outMeter)return null;const a=new Float32Array(outMeter.fftSize);let ss=0,n=0,pk=0;const t0=performance.now();
+  while(performance.now()-t0<ms){outMeter.getFloatTimeDomainData(a);for(const v of a){ss+=v*v;pk=Math.max(pk,Math.abs(v))}n+=a.length;await new Promise(r=>setTimeout(r,45))}
+  return {rmsDb:+(10*Math.log10(ss/n+1e-12)).toFixed(1),peakDb:+(20*Math.log10(pk+1e-9)).toFixed(1),satie:!!SA,running:AC.state}}
 function buildBuses(dest){
-  master=AC.createGain();master.gain.value=0;const lim=AC.createDynamicsCompressor();lim.threshold.value=-9;lim.knee.value=6;lim.ratio.value=12;lim.attack.value=.003;lim.release.value=.25;master.connect(lim).connect(dest);
+  master=AC.createGain();master.gain.value=0;const lim=AC.createDynamicsCompressor();lim.threshold.value=-7;lim.knee.value=6;lim.ratio.value=12;lim.attack.value=.003;lim.release.value=.25;master.connect(lim).connect(dest);if(!RENDER){outMeter=AC.createAnalyser();outMeter.fftSize=2048;lim.connect(outMeter)}
   insideBus=AC.createGain();insideBus.gain.value=.5;insideBus.connect(master);
   verbOut=AC.createConvolver();verbOut.normalize=false;verbOut.buffer=makeIR(DEV.verb,DEV.verb*.69,.9,[[.021,.5],[.037,.35],[.058,.3],[.083,.2]]);verbOut.connect(master);
   verbRoom=AC.createConvolver();verbRoom.normalize=false;verbRoom.buffer=makeIR(.9,.45,.75,[[.006,.6],[.011,.45],[.017,.35]]);verbRoom.connect(insideBus)}
@@ -50,7 +56,7 @@ function realSnd(n,P,text){if(!RENDER&&SA&&SAstarted&&!muted&&AC&&AC.state==='ru
 
 // the temple bell: the log's soft thud, a bright clang that dies within a second,
 // then the long hum whose partials beat slowly as they fade (naminari), and the hills answering
-function bonsho(P){if(!ok())return;const t=AC.currentTime+.01,out=bus(P,.5,3.5,.45),F=92;
+function bonsho(P){if(!ok())return;const t=AC.currentTime+.01,out=bus(P,.36,3.5,.45),F=92;
   for(const [m,a,d,b] of [[.5,.30,22,.45],[1,.46,16,.8],[1.21,.22,10,1.3],[1.53,.2,8,1.7],[2.05,.15,6,2.3],[2.47,.09,4.5,2.9],[3.06,.06,3,3.5]])ringPair(out,F*m,a,d,t,b,.012);
   for(const [m,a,d] of [[4.13,.07,1.4],[5.37,.05,.9],[6.92,.035,.6],[8.6,.02,.4]])partial(out,F*m*(1+rand(-.004,.004)),a,d,t,0,.002);
   noiseHit(out,'lowpass',320,.7,.5,.22,t);partial(out,58,.35,.35,t,0,.003);
@@ -106,11 +112,11 @@ function simmerVoice(P){const g=AC.createGain();g.gain.value=0;const pan=panAt(P
   const h=AC.createBufferSource();h.buffer=nbuf();h.loop=true;const hb=AC.createBiquadFilter();hb.type='highpass';hb.frequency.value=3500;const hg=AC.createGain();hg.gain.value=.1;
   s.connect(b).connect(g);h.connect(hb).connect(hg).connect(g);s.start(0,.3);h.start(0,1.1);return {g,pan}}
 // a water lily opening: a soft pair of tones from the garden's pentatonic, like a breath let out
-function bloomSound(P){if(!ok())return;const t=AC.currentTime,out=bus(P,.05,1,.35),f=[880,987.8,1174.7,1318.5][Math.floor(Math.random()*4)];
+function bloomSound(P){if(!ok())return;const t=AC.currentTime,out=bus(P,.12,1,.35),f=[880,987.8,1174.7,1318.5][Math.floor(Math.random()*4)];
   partial(out,f,.6,2.6,t,0,.25);partial(out,f*1.5,.32,2.2,t+.18,0,.25);partial(out,f*2,.1,1.2,t+.18,0,.2)}
 // something growing under your hand: a leafy rustle and a soft, low pluck, never the same note twice running
 const GROW_NOTES=[293.7,329.6,392,440,493.9,587.3];let growNote=0;
-function growSound(P){if(!ok())return;const t=AC.currentTime,out=bus(P,.07,.7,.25);noiseHit(out,'bandpass',2600,1.2,.3,.25,t);
+function growSound(P){if(!ok())return;const t=AC.currentTime,out=bus(P,.16,.7,.25);noiseHit(out,'bandpass',2600,1.2,.3,.25,t);
   growNote=(growNote+1+(Math.random()*3|0))%GROW_NOTES.length;const f=GROW_NOTES[growNote];
   partial(out,f,.7,1.1,t+.04,0,.004);partial(out,f*2.01,.18,.5,t+.04,0,.003);partial(out,f*3.02,.06,.25,t+.04,0,.002)}
 // kajika, the river frog of Japanese summer evenings: a run of clear rising whistles that ends in a trill
@@ -153,7 +159,7 @@ function sitAt(spot,look){
   if(renderer.xr.isPresenting){const h=new THREE.Vector3();renderer.xr.getCamera().getWorldPosition(h);
     const T=seated?STAND:spot,oy=offY;
     if(!seated){const hb=h.y+offY,want=spot.y;offY=hb>want+.2?hb-want:0}else offY=0;
-    seated=!seated;walkV.set(0,0,0);seatOK=0;shiftWorld(h.x-T.x,offY-oy,h.z-T.z);
+    seated=!seated;walkV.set(0,0,0);seatOK=0;blink();shiftWorld(h.x-T.x,offY-oy,h.z-T.z);
     if(seated)showHint('Stay as long as you like.',act()==='pinch'?'Pinch at the cushion to stand.':'Push a stick, press A, or press the left trigger to stand.',8,null);return}
   if(!seated){prevCam={p:camera.position.clone(),t:controls.target.clone()};camera.position.copy(spot);controls.target.copy(look);seated=true}
   else{camera.position.copy(prevCam.p);controls.target.copy(prevCam.t);seated=false}
@@ -196,7 +202,7 @@ function touchHearth(){startAudio();
   fuel=Math.min(1,fuel+.4);for(let i=0;i<5;i++)tick(HEARTH,1200+Math.random()*2400,.15,.04,i*.05,3);puff(HEARTH,'#ff9a50',.03,.6,.25,.9,.5)}
 touchable(()=>HEARTH,.3,touchHearth,()=>true,'hearth');
 // the kettle: heats over the charcoal, simmers, is lifted and poured into the bowl
-let kettleState='idle',kettleT=0,cupFill=0,teaWarm=0,steamT=0,kettleHeld=null,kettleLost=0,kettleHeldT=0,kettleQuietAt=0;
+let pourDwell=0,pourFrom=new THREE.Vector3(),pourTo=new THREE.Vector3(),kettleState='idle',kettleT=0,cupFill=0,teaWarm=0,steamT=0,kettleHeld=null,kettleLost=0,kettleHeldT=0,kettleQuietAt=0;
 function kettleClank(){startAudio();if(!realSnd('kettle_clank',KETTLE)){tick(KETTLE,900,.3,.12,0,6);tone(KETTLE,320,.07,.25,'triangle')}}
 function liftKettle(){kettleQuietAt=performance.now();kettleState='carried';kettleT=0;kettleClank();kettleHeld=renderer.xr.isPresenting?'vr':'mouse';if(kettleHeld==='vr')holdHint('You have the kettle.','Tip it over the tea bowl to pour.');kettleHeldT=0;kettleLost=0;if(kettleHeld==='mouse')startPour()}
 function hangKettle(){kettleQuietAt=performance.now();kettleHeld=null;kettle.position.copy(KETTLE_HOME_L);kettle.rotation.set(0,0,0);pourLine.visible=false;kettleClank()}
@@ -207,14 +213,14 @@ function touchKettle(){
   if(!fireLit||fuel<.08){touchHearth();return}
   if(kettleState==='idle'){kettleState='heating';kettleT=0;kettleClank()}}
 function startPour(){const K=kettle.position,dx=CUP_L.x-K.x,dz=CUP_L.z-K.z,d=Math.hypot(dx,dz)||1;
-  kettleState='pouring';kettleT=0;kettle.position.set(CUP_L.x-dx/d*.16,CUP_L.y+.24,CUP_L.z-dz/d*.16);kettle.rotation.set(0,-Math.atan2(dz/d,dx/d),0);
+  kettleState='pouring';kettleT=0;pourDwell=0;pourFrom.copy(kettle.position);pourTo.set(CUP_L.x-dx/d*.16,CUP_L.y+.24,CUP_L.z-dz/d*.16);kettle.rotation.set(0,-Math.atan2(dz/d,dx/d),0);
   if(!realSnd('tea_pour',CUP))swish(CUP,1700,800,.16,2.4)}
 touchable(()=>KETTLE,.17,touchKettle,()=>!(kettleState==='carried'&&kettleHeld==='vr'),'kettle');
 touchable(()=>KETTLE_HOOK,.22,()=>{hangKettle();kettleState='boiled';kettleT=30},()=>kettleState==='carried'&&kettleHeld==='vr','kettle hook');
 touchable(()=>CUP,.12,()=>{startAudio();if(cupFill<=.02){tick(CUP,3000,.12,.05,0,6);return}
   if(!realSnd('tea_sip',CUP)){swish(CUP,900,500,.12,.5);tick(CUP,600,.1,.08,.5,2)}cupFill=Math.max(0,cupFill-.25)},()=>true,'tea bowl');
 const cushionFree=()=>kettleState!=='pouring'&&kettleState!=='carried'&&performance.now()-kettleQuietAt>1500;
-touchable(()=>ZABU_P,.26,()=>sitAt(SEAT,SEAT_LOOK),cushionFree,'cushion');
+touchable(()=>ZABU_P,.22,()=>sitAt(SEAT,SEAT_LOOK),cushionFree,'cushion');
 let andonOn=false;
 touchable(()=>ANDON,.2,()=>{startAudio();andonOn=!andonOn;tick(ANDON,1600,.15,.04,0,4);if(andonOn&&!realSnd('lantern_light',ANDON))igniteSound(ANDON,.3)},()=>true,'paper lamp');
 touchable(()=>RIN,.15,()=>{startAudio();rinStrike(RIN);buzzSrc(rSrc,.2,60)},()=>true,'bell bowl');
@@ -242,18 +248,41 @@ const rakeG=new THREE.Group();scene.add(rakeG);
 {const h=cyl(.014,.016,1.55,0,.8,0,M.woodLight,8,rakeG);bx(.34,.03,.04,0,.03,0,M.woodLight,rakeG);for(let k=-2;k<=2;k++)cyl(.008,.006,.06,k*.065,-.015,0,M.woodLight,6,rakeG,false);h.castShadow=true}
 const RAKE_REST_Q=new THREE.Quaternion().setFromEuler(new THREE.Euler(0,.4,-.32));
 rakeG.position.copy(RAKE_HOME).add(V3(-.2,.0,0));rakeG.quaternion.copy(RAKE_REST_Q);
-const rake={lastAt:0,on:false,prev:null,head:new THREE.Vector3(),speed:0,idle:9,lastFresh:0,dir:new THREE.Vector3(1,0,0)};
+const rake={lastAt:0,on:false,prev:null,head:new THREE.Vector3(),speed:0,idle:9,lastFresh:0,dir:new THREE.Vector3(1,0,0),aim:new THREE.Vector3(),aimOn:false,hover:0};
 const _rx=new THREE.Vector3(),_ry=new THREE.Vector3(),_rz=new THREE.Vector3(),_rm=new THREE.Matrix4(),_rq2=new THREE.Quaternion();
 // the head touches down at p; the handle reaches back toward the hand
+const ensoCv=document.createElement('canvas');ensoCv.width=ensoCv.height=160;const ensoTex=new THREE.CanvasTexture(ensoCv);ensoTex.colorSpace=THREE.SRGBColorSpace;
+const enso=new THREE.Sprite(new THREE.SpriteMaterial({map:ensoTex,transparent:true,opacity:0,depthWrite:false,depthTest:false,fog:false,toneMapped:false}));enso.scale.setScalar(.2);enso.renderOrder=20;enso.visible=false;scene.add(enso);
+let ensoPc=-1,ensoA=0,ensoDone=0,rakeMile=0;
+function drawEnso(f,done){const x=ensoCv.getContext('2d'),c=80;x.clearRect(0,0,160,160);
+  x.fillStyle='rgba(22,20,17,.55)';x.beginPath();x.arc(c,c,74,0,6.283);x.fill();
+  x.lineCap='round';x.strokeStyle='rgba(240,234,222,.22)';x.lineWidth=9;x.beginPath();x.arc(c,c,52,0,6.283);x.stroke();
+  x.strokeStyle=done?'#b9d68a':'#f4eee2';x.lineWidth=11;x.beginPath();x.arc(c,c,52,-1.571,-1.571+6.283*Math.max(.02,f));x.stroke();
+  x.fillStyle='#f7f2e8';x.textAlign='center';x.textBaseline='middle';x.font='600 34px system-ui,sans-serif';x.fillText(done?'✓':Math.floor(f*100)+'%',c,c+1);ensoTex.needsUpdate=true}
+function updateEnso(dt){const f=clamp(raked/RAKE_GOAL,0,1),pc=Math.floor(f*100),done=f>=1;
+  if(pc!==ensoPc){ensoPc=pc;drawEnso(f,done)}
+  // a soft chime each quarter of the way, and a small bloom when it is done
+  const mile=Math.min(4,Math.floor(f*4+1e-6));if(mile>rakeMile){rakeMile=mile;if(mile<4)furinChime(rake.head.clone().setY(.5),.45);else{bloomSound(rake.head.clone().setY(.4));ensoDone=3}}
+  const want=renderer.xr.isPresenting&&!playerInside&&(rake.on||frameNo-(rake.hoverF??-9)<=2||ensoDone>0)?1:0;ensoDone=Math.max(0,ensoDone-dt);
+  ensoA+=(want-ensoA)*Math.min(1,dt*(want?6:2.5));enso.visible=ensoA>.02;enso.material.opacity=ensoA;
+  if(enso.visible){const c=renderer.xr.getCamera();c.getWorldPosition(_ry);_rx.copy(rakeG.position).setY(.05);_rz.copy(_ry).sub(_rx).setY(0);
+    const d=_rz.length();if(d>1e-3)_rz.multiplyScalar(1/d);enso.position.copy(_rx).addScaledVector(_rz,Math.min(.35,d*.3)).setY(.5+Math.min(.4,d*.08))}}
 function rakeAt(p,hand,dt){
   if(!inGravel(p.x,p.z,-.02)||onIsland(p.x,p.z,.08)){rake.prev=null;return 0}
   let fresh=0;if(rake.prev&&rake.prev.distanceTo(p)<.6){fresh=rakeStroke(rake.prev.x,rake.prev.z,p.x,p.z);const d=p.clone().sub(rake.prev).setY(0);if(d.lengthSq()>1e-6)rake.dir.lerp(d.normalize(),.3).normalize();rake.speed=lerp(rake.speed,d.length()/Math.max(dt,1e-3),.3)}
   else rake.speed*=.8;
   rake.prev=(rake.prev||new THREE.Vector3()).copy(p);rake.on=true;rake.idle=0;rake.lastAt=performance.now();rake.head.copy(p);
-  _ry.copy(hand).sub(p);if(_ry.lengthSq()<.01)_ry.set(0,1,0);_ry.normalize();
-  _rx.set(-rake.dir.z,0,rake.dir.x);_rz.crossVectors(_rx,_ry).normalize();_rx.crossVectors(_ry,_rz).normalize();
-  _rm.makeBasis(_rx,_ry,_rz);rakeG.quaternion.slerp(_rq2.setFromRotationMatrix(_rm),Math.min(1,dt*18));rakeG.position.copy(p).setY(.05);
+  rakePose(p,hand,dt,.05,1);
   if(fresh>0)rake.lastFresh=performance.now();
   return fresh}
+// the rake's pose: head at p (lifted by y), handle reaching back toward the hand
+function rakePose(p,hand,dt,y,snap){_ry.copy(hand).sub(p);if(_ry.lengthSq()<.01)_ry.set(0,1,0);_ry.normalize();
+  _rx.set(-rake.dir.z,0,rake.dir.x);_rz.crossVectors(_rx,_ry).normalize();_rx.crossVectors(_ry,_rz).normalize();
+  _rm.makeBasis(_rx,_ry,_rz);rakeG.quaternion.slerp(_rq2.setFromRotationMatrix(_rm),Math.min(1,dt*18));
+  if(snap)rakeG.position.copy(p).setY(y);else rakeG.position.lerp(_rz.copy(p).setY(y),Math.min(1,dt*14))}
+// pointing at the gravel without holding: the rake hovers there, so you can see where it will touch down
+function rakeHover(p,hand){if(rake.on)return;const now=performance.now(),dt=Math.min(.25,(now-(rake.hoverAt||0))/1000);rake.hoverAt=now;rake.hoverF=frameNo;rake.lastAt=Math.max(rake.lastAt,now-400);
+  if(rakeG.position.distanceTo(_rz.copy(p).setY(.13))>1.2){rakeG.position.copy(_rz)}
+  const d=_rz.copy(hand).sub(p).setY(0);if(d.lengthSq()>1e-4){d.normalize();rake.dir.lerp(d,Math.min(1,dt*6)).normalize()}rakePose(p,hand,dt,.13,0)}
 function updateRakeIdle(dt){const away=(performance.now()-(rake.lastAt||0))/1000;rake.idle=away;if(away>.25){rake.on=false;rake.prev=null;rake.speed*=Math.exp(-dt*8)}
   if(rake.idle>1.2){rakeG.position.lerp(_rx.copy(RAKE_HOME).add(V3(-.2,0,0)),Math.min(1,dt*4));rakeG.quaternion.slerp(RAKE_REST_Q,Math.min(1,dt*4))}}

@@ -39,7 +39,7 @@ loops='''2 * loop warm_grass_breeze
     source_role ambience
     bed
     move static
-    spl 31
+    spl 36
     visual none
     randomstart
 
@@ -48,7 +48,7 @@ loop dry_reed_ticks
     source_role ambience
     radius 6
     at bamboo
-    spl 40
+    spl 43
     distance_model free_field_v1
     visual sphere
 
@@ -57,7 +57,7 @@ loop meadow_insects
     source_role ambience
     radius 9
     at moss
-    spl 33
+    spl 38
     volume follow garden 0.1to0.65 0to1
     distance_model free_field_v1
     visual sphere
@@ -67,7 +67,7 @@ loop gentle-shallow-brook-flowing
     source_role ambience
     radius 0.35
     at spring
-    spl 56
+    spl 53
     volume follow water_flow 0to1 0to1
     distance_model free_field_v1
     visual sphere
