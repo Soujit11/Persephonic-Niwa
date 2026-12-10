@@ -1875,6 +1875,7 @@ if(new URLSearchParams(location.search).has('vrtest'))window.__dbg={THREE,render
   get rung(){return rung},set rung(v){rung=v;applyQuality()},set perfHold(v){perfHold=v},get gardenVisible(){return garden.visible},
   // the revival
   // round 10: the rake's hover and progress circle, glints, the reticle's colour, the floor's hysteresis, groove continuity
+  touchables,skipTutorial(){tut.i=TUT.length},get kettle(){return kettle},get seatedNow(){return seated},
   get rakeTool(){return rake.tool},swapRake:()=>swapRake(null),get swapPos(){return RAKE_SWAP_P().clone()},
   get rakeHead(){return rakeG.position},get ensoA(){return ensoA},get glints(){return GLINTS.filter(g=>g.s.visible).length},retCol:()=>reticles.map(r=>r.visible?r.material.color.getHex():null),
   floorTest(x,z,fy){const s=floorY;floorY=fy;const v=floorUnder(x,z);floorY=s;return v},

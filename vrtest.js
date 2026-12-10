@@ -60,7 +60,7 @@ window.__vrtest={lines,get result(){return {pass,fail,done:document.title.starts
   const holdTrig=async ms=>{await awake();R.updateButtonValue('trigger',1);await wait(ms);R.updateButtonValue('trigger',0);await wait(200)};
   const walkFor=async(ms,y=-1,x=0)=>{await awake();Lc.updateAxes('thumbstick',x,y);await wait(ms);Lc.updateAxes('thumbstick',0,0);await wait(500)};
   const local=w=>D.tea.worldToLocal(w.clone());
-  const slow=new URLSearchParams(location.search).has('slow'),T=k=>slow?k*4:k;
+  const slow=new URLSearchParams(location.search).has('slow'),T=k=>slow?k*(+(new URLSearchParams(location.search).get('pace'))||4):k;
   log('info  frame rate '+(await fps())+' fps'+(slow?' (slow mode: waits stretched for a software renderer)':''));
   const handsOnly=QV.get('device')==='glasses';if(handsOnly)X.primaryInputMode='hand';   // Meta's VR Glasses ship without controllers
   D.perfHold=true;park();vrBtn.click();
@@ -92,6 +92,80 @@ window.__vrtest={lines,get result(){return {pass,fail,done:document.title.starts
      check('late frames make the governor ease off', await until(()=>hz0>72?D.hz===72:D.rung>r0,T(30000),200), hz0+' Hz rung '+r0+' -> '+D.hz+' Hz rung '+D.rung);
      if(hz0>72)check('then it steps down the rungs', await until(()=>D.rung>r0,T(30000),200), 'rung '+D.rung);D.perfHold=true}
     await finale();return}
+    // ---------- random playthrough: ?vrtest&chaos=<seed>&steps=<n> ----------
+  // A seeded random sequence of whatever a visitor might do, with the garden's invariants watched all along.
+  if(QV.has('chaos')){
+    const seed=+QV.get('chaos')||1,N=+QV.get('steps')||30;let s=seed>>>0;
+    const rnd=()=>{s=(s+0x6D2B79F5)>>>0;let t=s;t=Math.imul(t^(t>>>15),t|1);t^=t+Math.imul(t^(t>>>7),t|61);return ((t^(t>>>14))>>>0)/4294967296};
+    const rr=(a,b)=>a+(b-a)*rnd(),pick=a=>a[Math.floor(rnd()*a.length)];
+    log('chaos seed '+seed+', '+N+' actions');
+    if(QV.has('lowq'))D.rung=2;   // the cheapest rung, so a software renderer draws more frames per second
+    if(rnd()<.8)D.skipTutorial();
+    let bad=0,blockedT=0,dimT=0,step=-1,act='start';const fault=(what)=>{bad++;check('['+seed+'#'+step+' '+act+'] '+what,false)};
+    // the watcher: runs all the time, between and during actions
+    let lastF=D.frameNo,stallT=0;const mon=setInterval(()=>{try{
+      const h=head().p;if(![h.x,h.y,h.z,D.floorY].every(Number.isFinite)){fault('head or floor is not a number');return}
+      if(D.frameNo===lastF){if((stallT+=.3)>6){fault('frames stopped');stallT=-1e9}}else{stallT=0;lastF=D.frameNo}
+      if(D.floorY<-.2||D.floorY>.9)fault('floor out of range: '+f2(D.floorY));
+      const inside=D.playerInside,blk=D.gardenBlocked(h.x,h.z)&&!inside;blockedT=blk?blockedT+.3:0;
+      if(blockedT>7){fault('left standing in a blocked spot at '+[h.x,h.z].map(f2)+' ('+D.gardenBlocked(h.x,h.z)+')');blockedT=-1e9}
+            if(!inside&&!D.gardenVisible)fault('outside, yet the garden is hidden');
+      if(inside){const l=local(h);if(Math.abs(l.x)>1.52||Math.abs(l.z)>1.52)fault('counted inside but outside the walls '+[l.x,l.z].map(f2))}
+      if(Math.hypot(h.x-D.SITE.x,h.z-D.SITE.z)>D.SITE.r+.33)fault('through the fence at '+[h.x,h.z].map(f2));   // the fence stands at r+.35
+      const k=D.kettle.position;if(![k.x,k.y,k.z].every(Number.isFinite))fault('kettle position is not a number');
+    }catch(e){fault('watcher threw: '+e.message)}},300);
+    const randPoint=(r=6)=>{const h=head().p;for(let k=0;k<40;k++){const x=h.x+rr(-r,r),z=h.z+rr(-r,r);if(D.inSite(x,z)&&!D.gardenBlocked(x,z))return V(x,0,z)}return h.clone().setY(0)};
+    const gravelPt=()=>V(rr(D.GRAVEL.x0+.3,D.GRAVEL.x1-.3),0,rr(D.GRAVEL.z0+.3,D.GRAVEL.z1-.3));
+    const nearGravel=async()=>{const h=head().p,G=D.GRAVEL;if(h.x>G.x0-6&&h.x<G.x1+6&&h.z>G.z0-6&&h.z<G.z1+6)return;await goTo(V(rr(G.x0,G.x1),0,G.z1+.9),.6)};
+    const leaveRoom=async()=>{if(!D.playerInside)return;if(D.seatedNow){Lc.updateAxes('thumbstick',0,-1);await wait(T(300));Lc.updateAxes('thumbstick',0,0);await wait(T(600))}
+      if(D.shojiTarget===0){await stepTo(D.L2W(0,.42,.9));await touch(D.SHOJI_IN);await wait(T(900))}await stepTo(D.ENGAWA);await wait(T(500))};
+    const A={
+      walkTo:async()=>{await leaveRoom();await goTo(randPoint(rr(2,9)),.6)},
+      stick:async()=>{await awake();const a=rr(0,6.283);Lc.updateAxes('thumbstick',Math.sin(a),-Math.abs(Math.cos(a))*(rnd()<.8?1:-1));await wait(T(rr(200,1500)));Lc.updateAxes('thumbstick',0,0);await wait(T(400))},
+      turn:async()=>{await awake();R.updateAxes('thumbstick',rnd()<.5?1:-1,0);await wait(T(150));R.updateAxes('thumbstick',0,0);await wait(T(250))},
+      step:async()=>{const h=head().p,a=rr(0,6.283),r=rr(.5,5);await stepTo(V(h.x+Math.sin(a)*r,0,h.z+Math.cos(a)*r))},
+      lean:async()=>{const ox=X.position.x,oz=X.position.z;X.position.set(ox+rr(-.45,.45),rr(1.1,1.75),oz+rr(-.45,.45));await wait(T(rr(300,1500)));X.position.set(ox,1.6,oz);await wait(T(300))},
+      rake:async()=>{await leaveRoom();await nearGravel();if(rnd()<.3)D.swapRake();const a=gravelPt(),b=gravelPt(),n=Math.floor(rr(3,18));await awake();aim(R,hand(),a);await wait(80);R.updateButtonValue('trigger',1);
+        for(let k=0;k<=n;k++){aim(R,hand(),a.clone().lerp(b,k/n));await wait(T(rr(30,90)))}R.updateButtonValue('trigger',0);await wait(T(250));park()},
+      swapB:async()=>{R.updateButtonValue('b-button',1);await wait(T(200));R.updateButtonValue('b-button',0);await wait(T(200))},
+      swapTouch:async()=>{await leaveRoom();const sp=D.swapPos;if(await goTo(V(sp.x+.55,0,sp.z+.45),.5)){await face(sp);await touch(D.swapPos)}},
+      grow:async()=>{if(D.playerInside)return;const h=head().p,a=rr(0,6.283),r=rr(1,4),p=V(h.x+Math.sin(a)*r,0,h.z+Math.cos(a)*r);p.y=D.groundH(p.x,p.z);await awake();aim(R,hand(),p);await wait(80);await holdTrig(T(rr(400,2500)));park()},
+      touchAny:async()=>{const it=pick(D.touchables.filter(t=>{try{return t.ok()}catch(e){return false}}));if(!it)return;const P=it.getPos().clone();
+        const L=local(P),indoor=Math.abs(L.x)<1.45&&Math.abs(L.z)<1.45;act='touch '+(it.name||'?');
+        if(indoor&&!D.playerInside){await A.enterTea()}else if(!indoor){await leaveRoom();await goTo(V(P.x,0,P.z),.9)}
+        if(Math.hypot(head().p.x-P.x,head().p.z-P.z)<1.6)await touch(it.getPos().clone())},
+      enterTea:async()=>{if(D.playerInside)return;if(!await goTo(V(D.ENGAWA.x,0,D.ENGAWA.z),.45))return;await face(D.SHOJI_OUT);if(D.shojiTarget===0)await touch(D.SHOJI_OUT);await wait(T(1200));await stepTo(D.L2W(rr(-.8,.8),.42,rr(-.8,.6)));await wait(T(500))},
+      teaPlay:async()=>{await A.enterTea();if(!D.playerInside)return;const it=pick(D.touchables.filter(t=>{const L=local(t.getPos());return Math.abs(L.x)<1.45&&Math.abs(L.z)<1.45&&t.ok()}));
+        if(it){act='tea '+(it.name||'?');const P=it.getPos().clone(),L=local(P);await stepTo(D.L2W(clampV(L.x*.6),.42,clampV(L.z*.6)));await touch(it.getPos().clone());await wait(T(rr(300,2500)))}
+        if(rnd()<.4&&D.kettleHeld){put(R,D.cupPos?D.cupPos.clone().add(V(0,.3,0)):head().p);await wait(T(2500))}},
+      spam:async()=>{for(let k=0;k<Math.floor(rr(3,9));k++){const c=rnd()<.7?R:Lc;aim(c,c===R?hand():lhand(),randPoint(4));c.updateButtonValue('trigger',1);await wait(rr(20,90));c.updateButtonValue('trigger',0);await wait(rr(20,140))}park();await wait(T(400))},
+      swapMidRake:async()=>{await leaveRoom();await nearGravel();const a=gravelPt(),b=gravelPt();aim(R,hand(),a);await wait(80);R.updateButtonValue('trigger',1);
+        for(let k=0;k<=10;k++){aim(R,hand(),a.clone().lerp(b,k/10));if(k===5){R.updateButtonValue('b-button',1);await wait(T(60));R.updateButtonValue('b-button',0)}await wait(T(60))}R.updateButtonValue('trigger',0);await wait(T(250));park()},
+      doorway:async()=>{if(!await goTo(V(D.ENGAWA.x,0,D.ENGAWA.z),.45))return;if(D.shojiTarget===0)await touch(D.SHOJI_OUT);await wait(T(900));
+        await stepTo(D.L2W(0,.42,1.25));await wait(T(300));await touch(D.SHOJI_IN);await wait(T(4500))},   // close the shoji while standing in it
+      sitStand:async()=>{await A.enterTea();if(!D.playerInside)return;for(let k=0;k<2;k++){const cu=D.touchables.find(t=>t.name==='cushion');if(cu&&cu.ok())await touch(cu.getPos().clone());await wait(T(rr(400,1500)));
+        Lc.updateAxes('thumbstick',rr(-1,1),-1);await wait(T(300));Lc.updateAxes('thumbstick',0,0);await wait(T(800))}},
+      aBtn:async()=>{R.updateButtonValue('a-button',1);await wait(T(200));R.updateButtonValue('a-button',0);await wait(T(200))},
+      idle:async()=>{await wait(T(rr(300,2500)))},
+    };
+    const clampV=v=>Math.max(-1.1,Math.min(1.1,v));
+    let W=[['walkTo',4],['stick',4],['turn',2],['step',4],['lean',3],['rake',4],['swapB',1],['swapTouch',1],['grow',3],['touchAny',4],['enterTea',2],['teaPlay',3],['aBtn',1],['idle',1],['spam',2],['swapMidRake',1],['doorway',1],['sitStand',2]];
+    {const fo=QV.get('focus');if(fo){const keep=fo.split(',');for(let i=W.length-1;i>=0;i--)if(!keep.includes(W[i][0]))W.splice(i,1)}}
+    const tot=W.reduce((a,w)=>a+w[1],0);
+    for(step=0;step<N;step++){let x=rnd()*tot,name=W[0][0];for(const [n,w] of W){if((x-=w)<0){name=n;break}}act=name;
+      const f0=D.frameNo,t0=performance.now();try{await A[name]()}catch(e){fault('action threw: '+e.message)}
+      Lc.updateAxes('thumbstick',0,0);R.updateAxes('thumbstick',0,0);R.updateButtonValue('trigger',0);Lc.updateButtonValue('trigger',0);park();
+      log('  '+step+' '+act+' → '+[head().p.x,head().p.z].map(f2)+(D.playerInside?' inside':'')+(D.seatedNow?' seated':'')+' floor '+f2(D.floorY));
+      if(D.frameNo===f0&&performance.now()-t0>1500)fault('no frames drawn during the action');
+      // the floor under you: never above everything within a body's width, never below the ground under your head
+      await wait(T(700));{const h=head().p,g=D.groundH(h.x,h.z);let mx=g;for(let k=0;k<8;k++){const a=k*.785;mx=Math.max(mx,D.groundH(h.x+Math.cos(a)*.3,h.z+Math.sin(a)*.3))}
+        if(!D.seatedNow&&D.floorY>mx+.06)fault('floating: floor '+f2(D.floorY)+' but nothing nearby is above '+f2(mx));
+        if(!D.seatedNow&&D.floorY<g-.06)fault('sunk: floor '+f2(D.floorY)+' under ground '+f2(g))}}
+    clearInterval(mon);await wait(T(1500));
+    check('chaos run '+seed+': '+N+' actions with no faults', bad===0, bad+' faults');
+    {const A2=D.textAudit();check('every guide text fits', A2.bad.length===0, A2.bad.slice(0,2).join(' | '))}
+    check('no script errors', errs.length===0, errs.slice(0,3).join(' | '));
+    log('\nDONE  '+pass+' passed, '+fail+' failed');document.title='VRTEST '+pass+'/'+(pass+fail);return}
   // ---------- 1. the opening lessons ----------
   check('lesson 1: a welcome fades in', await until(()=>D.lastHint&&/Niwa/.test(D.lastHint[0]),T(6000)), D.lastHint&&D.lastHint.join(' / '));
   // the garden begins tired: straw-coloured moss, a clouded pond, thin faded maples, leaves lying on the gravel
