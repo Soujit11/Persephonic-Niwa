@@ -245,10 +245,25 @@ touchable(()=>CAT,.22,stroke,()=>true,'cat');
 const RAKE_HOME=V3(GRAVEL.x1+.28,0,GRAVEL.z1+.22);
 cyl(.025,.03,.9,RAKE_HOME.x+.06,.45,RAKE_HOME.z,M.bambooDry,8);
 const rakeG=new THREE.Group();scene.add(rakeG);
-{const h=cyl(.014,.016,1.55,0,.8,0,M.woodLight,8,rakeG);bx(.34,.03,.04,0,.03,0,M.woodLight,rakeG);for(let k=-2;k<=2;k++)cyl(.008,.006,.06,k*.065,-.015,0,M.woodLight,6,rakeG,false);h.castShadow=true}
+function rakeHeads(g){const h=cyl(.014,.016,1.55,0,.8,0,M.woodLight,8,g);h.castShadow=true;
+  const comb=new THREE.Group(),flat=new THREE.Group();g.add(comb,flat);
+  bx(.34,.03,.04,0,.03,0,M.woodLight,comb);for(let k=-2;k<=2;k++)cyl(.008,.006,.06,k*.065,-.015,0,M.woodLight,6,comb,false);
+  // the smoothing board: wider, a plain straight edge, darker with use
+  bx(.44,.07,.018,0,.02,0,M.woodMid,flat);bx(.06,.05,.03,0,.07,0,M.woodLight,flat);
+  return {comb,flat}}
+const rakeHeadsHeld=rakeHeads(rakeG);
 const RAKE_REST_Q=new THREE.Quaternion().setFromEuler(new THREE.Euler(0,.4,-.32));
 rakeG.position.copy(RAKE_HOME).add(V3(-.2,.0,0));rakeG.quaternion.copy(RAKE_REST_Q);
-const rake={lastAt:0,on:false,prev:null,head:new THREE.Vector3(),speed:0,idle:9,lastFresh:0,dir:new THREE.Vector3(1,0,0),aim:new THREE.Vector3(),aimOn:false,hover:0};
+// the other rake leans on the far side of the same post
+const restRakeG=new THREE.Group();scene.add(restRakeG);const rakeHeadsRest=rakeHeads(restRakeG);
+restRakeG.position.copy(RAKE_HOME).add(V3(.32,0,.04));restRakeG.quaternion.setFromEuler(new THREE.Euler(0,-.4,.32));
+const RAKE_SWAP_P=()=>restRakeG.localToWorld(_rsw.set(0,1.05,0));const _rsw=new THREE.Vector3();
+function showTools(){const f=rake.tool==='flat';rakeHeadsHeld.comb.visible=!f;rakeHeadsHeld.flat.visible=f;rakeHeadsRest.comb.visible=f;rakeHeadsRest.flat.visible=!f}
+const rake={lastAt:0,on:false,prev:null,head:new THREE.Vector3(),speed:0,idle:9,lastFresh:0,dir:new THREE.Vector3(1,0,0),aim:new THREE.Vector3(),aimOn:false,hover:0,tool:'comb',swaps:0};
+showTools();
+function swapRake(src){rake.tool=rake.tool==='comb'?'flat':'comb';rake.swaps++;rake.prev=null;showTools();hollowKnock(RAKE_HOME.clone().setY(.8));
+  if(src)buzzSrc(src,.3,35);if(typeof onRakeSwap==='function')onRakeSwap()}
+touchable(RAKE_SWAP_P,.24,()=>swapRake(rSrc),()=>!playerInside,'other rake');
 const _rx=new THREE.Vector3(),_ry=new THREE.Vector3(),_rz=new THREE.Vector3(),_rm=new THREE.Matrix4(),_rq2=new THREE.Quaternion();
 // the head touches down at p; the handle reaches back toward the hand
 const ensoCv=document.createElement('canvas');ensoCv.width=ensoCv.height=160;const ensoTex=new THREE.CanvasTexture(ensoCv);ensoTex.colorSpace=THREE.SRGBColorSpace;
@@ -269,7 +284,7 @@ function updateEnso(dt){const f=clamp(raked/RAKE_GOAL,0,1),pc=Math.floor(f*100),
     const d=_rz.length();if(d>1e-3)_rz.multiplyScalar(1/d);enso.position.copy(_rx).addScaledVector(_rz,Math.min(.35,d*.3)).setY(.5+Math.min(.4,d*.08))}}
 function rakeAt(p,hand,dt){
   if(!inGravel(p.x,p.z,-.02)||onIsland(p.x,p.z,.08)){rake.prev=null;return 0}
-  let fresh=0;if(rake.prev&&rake.prev.distanceTo(p)<.6){fresh=rakeStroke(rake.prev.x,rake.prev.z,p.x,p.z);const d=p.clone().sub(rake.prev).setY(0);if(d.lengthSq()>1e-6)rake.dir.lerp(d.normalize(),.3).normalize();rake.speed=lerp(rake.speed,d.length()/Math.max(dt,1e-3),.3)}
+  let fresh=0;if(rake.prev&&rake.prev.distanceTo(p)<.6){fresh=rakeStroke(rake.prev.x,rake.prev.z,p.x,p.z,rake.tool==='flat');const d=p.clone().sub(rake.prev).setY(0);if(d.lengthSq()>1e-6)rake.dir.lerp(d.normalize(),.3).normalize();rake.speed=lerp(rake.speed,d.length()/Math.max(dt,1e-3),.3)}
   else rake.speed*=.8;
   rake.prev=(rake.prev||new THREE.Vector3()).copy(p);rake.on=true;rake.idle=0;rake.lastAt=performance.now();rake.head.copy(p);
   rakePose(p,hand,dt,.05,1);

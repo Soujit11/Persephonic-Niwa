@@ -51,7 +51,7 @@ button:focus-visible{outline:2px solid var(--moss);outline-offset:3px}
 <div class="note">
   <h1>Niwa</h1>
   <p class="lead">A raked gravel garden, a koi pond and a small tea house at the close of an autumn day.</p>
-  <p class="how">On a screen, drag to look and walk with W A S D. Drag across the gravel to rake it, and click anything to touch it. On a Quest, press Enter VR: your left hand moves you, your right hand rakes, touches and pours.</p>
+  <p class="how">On a screen, drag to look and walk with W A S D. Drag across the gravel to rake it (R swaps to the smoothing rake), and click anything to touch it. On a Quest, press Enter VR: your left hand moves you, your right hand rakes, touches and pours.</p>
 </div>
 <div class="bar">
   <button id="vr" type="button" disabled>Checking VR…</button>
@@ -361,12 +361,12 @@ for(const is of ISLANDS){const [cx,cy]=toG(is.x,is.z),r0=(is.r+.05)*PXM;
     gcx.lineWidth=2.6;gcx.strokeStyle='rgba(98,90,78,.62)';gcx.beginPath();gcx.ellipse(cx,cy,r,r*.92,0,0,6.283);gcx.stroke();
     if(k<4){const r2=r+.0325*PXM;gbx.lineWidth=2.6;gbx.strokeStyle='#c4c4c4';gbx.beginPath();gbx.ellipse(cx,cy,r2,r2*.92,0,0,6.283);gbx.stroke();
       gcx.lineWidth=2;gcx.strokeStyle='rgba(236,232,222,.5)';gcx.beginPath();gcx.ellipse(cx,cy,r2,r2*.92,0,0,6.283);gcx.stroke()}}}
-function rakeStroke(ax,az,bx_,bz_){
+function rakeStroke(ax,az,bx_,bz_,flat=false){
   const dx=bx_-ax,dz=bz_-az,L=Math.hypot(dx,dz);if(L<.004)return 0;
-  const ux=dx/L,uz=dz/L,px=-uz,pz=ux,half=.15;
+  const ux=dx/L,uz=dz/L,px=-uz,pz=ux,half=flat?.21:.15;
   const [a0,a1]=toG(ax,az),[b0,b1]=toG(bx_,bz_);
   for(const [ctx,fill] of [[gcx,speckle],[gbx,bumpSpeck]]){ctx.lineCap='butt';ctx.strokeStyle=fill;ctx.lineWidth=half*2*PXM+3;ctx.beginPath();ctx.moveTo(a0,a1);ctx.lineTo(b0,b1);ctx.stroke()}
-  for(let k=-2;k<=2;k++){const o=k*.065;
+  for(let k=-2;k<=2&&!flat;k++){const o=k*.065;
     const [g0,g1]=toG(ax+px*o,az+pz*o),[h0,h1]=toG(bx_+px*o,bz_+pz*o);
     gbx.lineCap='round';gbx.lineWidth=3.2;gbx.strokeStyle='#363636';gbx.beginPath();gbx.moveTo(g0,g1);gbx.lineTo(h0,h1);gbx.stroke();
     gcx.lineWidth=2.6;gcx.strokeStyle='rgba(98,90,78,.62)';gcx.beginPath();gcx.moveTo(g0,g1);gcx.lineTo(h0,h1);gcx.stroke();
@@ -376,7 +376,7 @@ function rakeStroke(ax,az,bx_,bz_){
   // mark the cells under the rake head along the stroke
   let fresh=0;const steps=Math.ceil(L/.05);
   for(let s=0;s<=steps;s++){const cx=ax+dx*s/steps,cz=az+dz*s/steps;
-    for(let k=-3;k<=3;k++){const x=cx+px*k*.05,z=cz+pz*k*.05,i=Math.floor((x-GRAVEL.x0)/(GRAVEL.x1-GRAVEL.x0)*CW),j=Math.floor((z-GRAVEL.z0)/(GRAVEL.z1-GRAVEL.z0)*CH);
+    for(let k=flat?-4:-3;k<=(flat?4:3);k++){const x=cx+px*k*.05,z=cz+pz*k*.05,i=Math.floor((x-GRAVEL.x0)/(GRAVEL.x1-GRAVEL.x0)*CW),j=Math.floor((z-GRAVEL.z0)/(GRAVEL.z1-GRAVEL.z0)*CH);
       if(i>=0&&i<CW&&j>=0&&j<CH&&covered[j*CW+i]===0){covered[j*CW+i]=1;coverDone++;fresh++}}}
   raked=coverDone/coverTotal;gDirty=true;return fresh}
 function flushGravel(){if(gDirty&&performance.now()-gUpT>70){gColTex.needsUpdate=gBumpTex.needsUpdate=true;gDirty=false;gUpT=performance.now()}}
@@ -1250,10 +1250,25 @@ touchable(()=>CAT,.22,stroke,()=>true,'cat');
 const RAKE_HOME=V3(GRAVEL.x1+.28,0,GRAVEL.z1+.22);
 cyl(.025,.03,.9,RAKE_HOME.x+.06,.45,RAKE_HOME.z,M.bambooDry,8);
 const rakeG=new THREE.Group();scene.add(rakeG);
-{const h=cyl(.014,.016,1.55,0,.8,0,M.woodLight,8,rakeG);bx(.34,.03,.04,0,.03,0,M.woodLight,rakeG);for(let k=-2;k<=2;k++)cyl(.008,.006,.06,k*.065,-.015,0,M.woodLight,6,rakeG,false);h.castShadow=true}
+function rakeHeads(g){const h=cyl(.014,.016,1.55,0,.8,0,M.woodLight,8,g);h.castShadow=true;
+  const comb=new THREE.Group(),flat=new THREE.Group();g.add(comb,flat);
+  bx(.34,.03,.04,0,.03,0,M.woodLight,comb);for(let k=-2;k<=2;k++)cyl(.008,.006,.06,k*.065,-.015,0,M.woodLight,6,comb,false);
+  // the smoothing board: wider, a plain straight edge, darker with use
+  bx(.44,.07,.018,0,.02,0,M.woodMid,flat);bx(.06,.05,.03,0,.07,0,M.woodLight,flat);
+  return {comb,flat}}
+const rakeHeadsHeld=rakeHeads(rakeG);
 const RAKE_REST_Q=new THREE.Quaternion().setFromEuler(new THREE.Euler(0,.4,-.32));
 rakeG.position.copy(RAKE_HOME).add(V3(-.2,.0,0));rakeG.quaternion.copy(RAKE_REST_Q);
-const rake={lastAt:0,on:false,prev:null,head:new THREE.Vector3(),speed:0,idle:9,lastFresh:0,dir:new THREE.Vector3(1,0,0),aim:new THREE.Vector3(),aimOn:false,hover:0};
+// the other rake leans on the far side of the same post
+const restRakeG=new THREE.Group();scene.add(restRakeG);const rakeHeadsRest=rakeHeads(restRakeG);
+restRakeG.position.copy(RAKE_HOME).add(V3(.32,0,.04));restRakeG.quaternion.setFromEuler(new THREE.Euler(0,-.4,.32));
+const RAKE_SWAP_P=()=>restRakeG.localToWorld(_rsw.set(0,1.05,0));const _rsw=new THREE.Vector3();
+function showTools(){const f=rake.tool==='flat';rakeHeadsHeld.comb.visible=!f;rakeHeadsHeld.flat.visible=f;rakeHeadsRest.comb.visible=f;rakeHeadsRest.flat.visible=!f}
+const rake={lastAt:0,on:false,prev:null,head:new THREE.Vector3(),speed:0,idle:9,lastFresh:0,dir:new THREE.Vector3(1,0,0),aim:new THREE.Vector3(),aimOn:false,hover:0,tool:'comb',swaps:0};
+showTools();
+function swapRake(src){rake.tool=rake.tool==='comb'?'flat':'comb';rake.swaps++;rake.prev=null;showTools();hollowKnock(RAKE_HOME.clone().setY(.8));
+  if(src)buzzSrc(src,.3,35);if(typeof onRakeSwap==='function')onRakeSwap()}
+touchable(RAKE_SWAP_P,.24,()=>swapRake(rSrc),()=>!playerInside,'other rake');
 const _rx=new THREE.Vector3(),_ry=new THREE.Vector3(),_rz=new THREE.Vector3(),_rm=new THREE.Matrix4(),_rq2=new THREE.Quaternion();
 // the head touches down at p; the handle reaches back toward the hand
 const ensoCv=document.createElement('canvas');ensoCv.width=ensoCv.height=160;const ensoTex=new THREE.CanvasTexture(ensoCv);ensoTex.colorSpace=THREE.SRGBColorSpace;
@@ -1274,7 +1289,7 @@ function updateEnso(dt){const f=clamp(raked/RAKE_GOAL,0,1),pc=Math.floor(f*100),
     const d=_rz.length();if(d>1e-3)_rz.multiplyScalar(1/d);enso.position.copy(_rx).addScaledVector(_rz,Math.min(.35,d*.3)).setY(.5+Math.min(.4,d*.08))}}
 function rakeAt(p,hand,dt){
   if(!inGravel(p.x,p.z,-.02)||onIsland(p.x,p.z,.08)){rake.prev=null;return 0}
-  let fresh=0;if(rake.prev&&rake.prev.distanceTo(p)<.6){fresh=rakeStroke(rake.prev.x,rake.prev.z,p.x,p.z);const d=p.clone().sub(rake.prev).setY(0);if(d.lengthSq()>1e-6)rake.dir.lerp(d.normalize(),.3).normalize();rake.speed=lerp(rake.speed,d.length()/Math.max(dt,1e-3),.3)}
+  let fresh=0;if(rake.prev&&rake.prev.distanceTo(p)<.6){fresh=rakeStroke(rake.prev.x,rake.prev.z,p.x,p.z,rake.tool==='flat');const d=p.clone().sub(rake.prev).setY(0);if(d.lengthSq()>1e-6)rake.dir.lerp(d.normalize(),.3).normalize();rake.speed=lerp(rake.speed,d.length()/Math.max(dt,1e-3),.3)}
   else rake.speed*=.8;
   rake.prev=(rake.prev||new THREE.Vector3()).copy(p);rake.on=true;rake.idle=0;rake.lastAt=performance.now();rake.head.copy(p);
   rakePose(p,hand,dt,.05,1);
@@ -1383,7 +1398,7 @@ function updateReticles(){const busy=renderer.xr.isPresenting&&handBusy();ctrls.
   const h=rayHit(c);r.visible=ln.visible=!!h;if(!h)return;
   const aim=left&&st&&st.move;r.scale.setScalar(aim?1.35:1);r.rotation.y=0;r.material.opacity=.7;
   let col=left?(aim?0xffe2a8:(gardenBlocked(h.x,h.z)&&!inRoom(_cue.set(h.x,F+1,h.z))?0x9a8f80:0xfff6e0)):onGravel(h)?0xeadcc0:onWater(h)?0x9fd6e8:0xcfd8d0;
-  if(!left&&onGravel(h)&&tutAllows('rake')){if(!st)rakeHover(h,_ro);r.scale.set(1.05,1,.32);r.rotation.y=Math.atan2(-rake.dir.x,-rake.dir.z)}
+  if(!left&&onGravel(h)&&tutAllows('rake')){if(!st)rakeHover(h,_ro);r.scale.set(rake.tool==='flat'?1.4:1.05,1,rake.tool==='flat'?.2:.32);r.rotation.y=Math.atan2(-rake.dir.x,-rake.dir.z)}
   else if(!left&&!onWater(h)&&tutAllows('rake')){if(canGrow(h.x,h.z)){col=0x9edb6e;const pz=1.1+.12*Math.sin(performance.now()/180);r.scale.setScalar(pz);r.material.opacity=.9}else{col=0x8c8a80;r.material.opacity=.45}}
   r.position.copy(h);r.position.y+=onGravel(h)?.04:.02;r.material.color.setHex(col);
   const a=ln.geometry.attributes.position;a.setXYZ(0,_ro.x,_ro.y,_ro.z);a.setXYZ(1,h.x,h.y+.02,h.z);a.needsUpdate=true;ln.material.color.setHex(col)})}
@@ -1547,7 +1562,7 @@ function updateAmbience(dt){if(!AC||RENDER)return;const n=AC.currentTime;
   // gusts come every so often: the wind swells, the leaves hiss, and the wind bell answers
   if((gustT-=dt)<=0){gustT=rand(9,22);gust=1;furinWind=Math.min(furinWind,rand(.4,1.4))}gust=Math.max(0,gust-dt*.22);
   if(windGain){windGain.gain.setTargetAtTime(.3+.22*gust,n,.8);windGain.leaves.gain.setTargetAtTime(.035*gust*gust,n,.6)}
-  if(rakeV){const on=rake.on&&rake.speed>.03;rakeV.g.gain.setTargetAtTime(on?Math.min(.3,.07+rake.speed*.28):0,n,on?.03:.08);rakeV.s.playbackRate.setTargetAtTime(.75+Math.min(1,rake.speed)*.5,n,.05);setPos(rakeV.pan,rake.head);
+  if(rakeV){const on=rake.on&&rake.speed>.03;const fl=rake.tool==='flat';rakeV.g.gain.setTargetAtTime(on?Math.min(.3,.07+rake.speed*.28)*(fl?.8:1):0,n,on?.03:.08);rakeV.s.playbackRate.setTargetAtTime((.75+Math.min(1,rake.speed)*.5)*(fl?.68:1),n,.05);setPos(rakeV.pan,rake.head);
     if(on&&Math.random()<dt*rake.speed*18)tick(rake.head,rand(2500,5000),.06,.02,0,4)}
   const simmering=kettleState==='boiled'||(kettleState==='heating'&&kettleT>4);
   if(simmerV){simmerV.g.gain.setTargetAtTime(simmering?.2:0,n,.8);setPos(simmerV.pan,KETTLE);if(simmering&&Math.random()<dt*5)bubble(simmerV.pan,n+rand(0,.05),rand(300,700),.035)}
@@ -1568,7 +1583,7 @@ function updateListener(){if(!AC)return;const L=AC.listener;const cam=renderer.x
 
 /* ---------- footsteps and walking on a screen ---------- */
 const keys=new Set(),WALK_KEYS=['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'];
-addEventListener('keydown',e=>{if(WALK_KEYS.includes(e.code)){keys.add(e.code);e.preventDefault();startAudio()}});
+addEventListener('keydown',e=>{if(e.code==='KeyR'&&!e.repeat&&!playerInside){swapRake(null);return}if(WALK_KEYS.includes(e.code)){keys.add(e.code);e.preventDefault();startAudio()}});
 addEventListener('keyup',e=>keys.delete(e.code));addEventListener('blur',()=>keys.clear());
 const pFwd=new THREE.Vector3(),pRight=new THREE.Vector3(),pMove=new THREE.Vector3(),feet=new THREE.Vector3(),lastFeet=new THREE.Vector3();
 let hasLast=false,stepAcc=0,moveSpeed=0;
@@ -1650,10 +1665,12 @@ function putDownHeld(){
   if(foodHeld){returnFood();return true}
   if(kettleHeld==='vr'&&kettleState==='carried'){hangKettle();kettleState='boiled';kettleT=30;return true}
   return false}
+const btnB=new Map();
 function readSticks(frame,dt){let mx=0,my=0;
   for(const src of frame.session.inputSources){const gp=src.gamepad;if(!gp||src.hand)continue;
     const four=gp.axes.length>=4,x=four?gp.axes[2]:(gp.axes[0]||0),y=four?gp.axes[3]:(gp.axes[1]||0);
     {const a=gp.buttons[4],down=!!(a&&a.pressed),was=btnDown.get(src)||false;btnDown.set(src,down);if(down&&!was&&putDownHeld())buzzSrc(src,.35,40)}
+    if(src.handedness==='right'){const b=gp.buttons[5],down=!!(b&&b.pressed),was=btnB.get(src)||false;btnB.set(src,down);if(down&&!was&&!playerInside&&tutAllows('rake'))swapRake(src)}
     if(seated&&Math.hypot(x,y)>.6){if(seatOK>.6){sitAt(STAND,SEAT_LOOK);stickArmed.set(src,false)}continue}
     if(src.handedness==='left'){mx=x;my=y;continue}
     const armed=stickArmed.get(src)!==false;
@@ -1738,6 +1755,11 @@ const vignette=new THREE.Mesh(new THREE.RingGeometry(.2,1.4,48,1),new THREE.Shad
   fragmentShader:`uniform float uA;varying float vR;void main(){gl_FragColor=vec4(.05,.045,.04,smoothstep(.2,.44,vR)*uA);}`}));
 vignette.position.z=-.3;vignette.renderOrder=30;vignette.frustumCulled=false;vignette.visible=false;camera.add(vignette);scene.add(camera);
 let vigA=0,inWall=false,stuckT=0;
+let rakeNoteShown=false;const _rn=new THREE.Vector3();
+function onRakeSwap(){const f=rake.tool==='flat';showHint(f?'The smoothing rake.':'The comb rake.',f?'Draw it across the gravel to smooth it blank, ready to rake again.':'Draw it across the gravel to rake new lines.',6,null,rake.swaps<3?(rSrc&&rSrc.gamepad?'Touch the other rake, or press B, to swap.':'Touch the other rake to swap.'):'');rakeNoteShown=true}
+function rakeNote(){if(rakeNoteShown||hint||!renderer.xr.isPresenting||playerInside||raked<RAKE_GOAL||tutorialOn())return;
+  renderer.xr.getCamera().getWorldPosition(_rn);if(Math.hypot(_rn.x-RAKE_HOME.x,_rn.z-RAKE_HOME.z)>2.2)return;rakeNoteShown=true;
+  showHint('A second rake rests here.','The flat one smooths the gravel blank, so you can rake it again.',10,o=>o.copy(RAKE_SWAP_P()),rSrc&&rSrc.gamepad?'Touch it, or press B, to swap.':'Touch it to swap.')}
 function blink(){vigA=1}
 const START=V3(0,0,0);
 function unstick(dt){if(!renderer.xr.isPresenting||!baseRef)return;const c=renderer.xr.getCamera();c.getWorldPosition(_fg);
@@ -1853,6 +1875,7 @@ if(new URLSearchParams(location.search).has('vrtest'))window.__dbg={THREE,render
   get rung(){return rung},set rung(v){rung=v;applyQuality()},set perfHold(v){perfHold=v},get gardenVisible(){return garden.visible},
   // the revival
   // round 10: the rake's hover and progress circle, glints, the reticle's colour, the floor's hysteresis, groove continuity
+  get rakeTool(){return rake.tool},swapRake:()=>swapRake(null),get swapPos(){return RAKE_SWAP_P().clone()},
   get rakeHead(){return rakeG.position},get ensoA(){return ensoA},get glints(){return GLINTS.filter(g=>g.s.visible).length},retCol:()=>reticles.map(r=>r.visible?r.material.color.getHex():null),
   floorTest(x,z,fy){const s=floorY;floorY=fy;const v=floorUnder(x,z);floorY=s;return v},
   groove(z,x0,x1){const img=gbx.getImageData(0,0,GW,GH).data,win=Math.ceil(.16*PXM);let ok=0,n=0;
@@ -1880,7 +1903,7 @@ renderer.setAnimationLoop((time,frame)=>{
   const dt=Math.min(clock.getDelta(),SLOW?.4:.05),t=time*.001;uTime.value=t;
   if(!renderer.xr.isPresenting)controls.update();
   collectPoints(frame);if(frame){readSticks(frame,dt);followGround(dt);unstick(dt);updatePresses(dt)}
-  updateRakeIdle(dt);updateEnso(dt);flushGravel();
+  updateRakeIdle(dt);updateEnso(dt);rakeNote();flushGravel();
   const pct=Math.round(raked*100);if(pct!==lastPct){lastPct=pct;rakedEl.textContent=pct+'%'}
   updateTime(dt);updateLanterns(dt,t);updateBell(dt,t);updateSpring(dt,t);updateRevival(dt);updateGlints(dt,t);updateKoi(dt,t);updateFood(dt,t);updateRipples(dt);
   updateTea(dt,t);updateBasin(dt);updatePuffs(dt);updateLeaves(dt,t);updateFireflies(t);

@@ -131,12 +131,12 @@ for(const is of ISLANDS){const [cx,cy]=toG(is.x,is.z),r0=(is.r+.05)*PXM;
     gcx.lineWidth=2.6;gcx.strokeStyle='rgba(98,90,78,.62)';gcx.beginPath();gcx.ellipse(cx,cy,r,r*.92,0,0,6.283);gcx.stroke();
     if(k<4){const r2=r+.0325*PXM;gbx.lineWidth=2.6;gbx.strokeStyle='#c4c4c4';gbx.beginPath();gbx.ellipse(cx,cy,r2,r2*.92,0,0,6.283);gbx.stroke();
       gcx.lineWidth=2;gcx.strokeStyle='rgba(236,232,222,.5)';gcx.beginPath();gcx.ellipse(cx,cy,r2,r2*.92,0,0,6.283);gcx.stroke()}}}
-function rakeStroke(ax,az,bx_,bz_){
+function rakeStroke(ax,az,bx_,bz_,flat=false){
   const dx=bx_-ax,dz=bz_-az,L=Math.hypot(dx,dz);if(L<.004)return 0;
-  const ux=dx/L,uz=dz/L,px=-uz,pz=ux,half=.15;
+  const ux=dx/L,uz=dz/L,px=-uz,pz=ux,half=flat?.21:.15;
   const [a0,a1]=toG(ax,az),[b0,b1]=toG(bx_,bz_);
   for(const [ctx,fill] of [[gcx,speckle],[gbx,bumpSpeck]]){ctx.lineCap='butt';ctx.strokeStyle=fill;ctx.lineWidth=half*2*PXM+3;ctx.beginPath();ctx.moveTo(a0,a1);ctx.lineTo(b0,b1);ctx.stroke()}
-  for(let k=-2;k<=2;k++){const o=k*.065;
+  for(let k=-2;k<=2&&!flat;k++){const o=k*.065;
     const [g0,g1]=toG(ax+px*o,az+pz*o),[h0,h1]=toG(bx_+px*o,bz_+pz*o);
     gbx.lineCap='round';gbx.lineWidth=3.2;gbx.strokeStyle='#363636';gbx.beginPath();gbx.moveTo(g0,g1);gbx.lineTo(h0,h1);gbx.stroke();
     gcx.lineWidth=2.6;gcx.strokeStyle='rgba(98,90,78,.62)';gcx.beginPath();gcx.moveTo(g0,g1);gcx.lineTo(h0,h1);gcx.stroke();
@@ -146,7 +146,7 @@ function rakeStroke(ax,az,bx_,bz_){
   // mark the cells under the rake head along the stroke
   let fresh=0;const steps=Math.ceil(L/.05);
   for(let s=0;s<=steps;s++){const cx=ax+dx*s/steps,cz=az+dz*s/steps;
-    for(let k=-3;k<=3;k++){const x=cx+px*k*.05,z=cz+pz*k*.05,i=Math.floor((x-GRAVEL.x0)/(GRAVEL.x1-GRAVEL.x0)*CW),j=Math.floor((z-GRAVEL.z0)/(GRAVEL.z1-GRAVEL.z0)*CH);
+    for(let k=flat?-4:-3;k<=(flat?4:3);k++){const x=cx+px*k*.05,z=cz+pz*k*.05,i=Math.floor((x-GRAVEL.x0)/(GRAVEL.x1-GRAVEL.x0)*CW),j=Math.floor((z-GRAVEL.z0)/(GRAVEL.z1-GRAVEL.z0)*CH);
       if(i>=0&&i<CW&&j>=0&&j<CH&&covered[j*CW+i]===0){covered[j*CW+i]=1;coverDone++;fresh++}}}
   raked=coverDone/coverTotal;gDirty=true;return fresh}
 function flushGravel(){if(gDirty&&performance.now()-gUpT>70){gColTex.needsUpdate=gBumpTex.needsUpdate=true;gDirty=false;gUpT=performance.now()}}

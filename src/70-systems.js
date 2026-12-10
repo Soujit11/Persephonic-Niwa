@@ -90,7 +90,7 @@ function updateReticles(){const busy=renderer.xr.isPresenting&&handBusy();ctrls.
   const h=rayHit(c);r.visible=ln.visible=!!h;if(!h)return;
   const aim=left&&st&&st.move;r.scale.setScalar(aim?1.35:1);r.rotation.y=0;r.material.opacity=.7;
   let col=left?(aim?0xffe2a8:(gardenBlocked(h.x,h.z)&&!inRoom(_cue.set(h.x,F+1,h.z))?0x9a8f80:0xfff6e0)):onGravel(h)?0xeadcc0:onWater(h)?0x9fd6e8:0xcfd8d0;
-  if(!left&&onGravel(h)&&tutAllows('rake')){if(!st)rakeHover(h,_ro);r.scale.set(1.05,1,.32);r.rotation.y=Math.atan2(-rake.dir.x,-rake.dir.z)}
+  if(!left&&onGravel(h)&&tutAllows('rake')){if(!st)rakeHover(h,_ro);r.scale.set(rake.tool==='flat'?1.4:1.05,1,rake.tool==='flat'?.2:.32);r.rotation.y=Math.atan2(-rake.dir.x,-rake.dir.z)}
   else if(!left&&!onWater(h)&&tutAllows('rake')){if(canGrow(h.x,h.z)){col=0x9edb6e;const pz=1.1+.12*Math.sin(performance.now()/180);r.scale.setScalar(pz);r.material.opacity=.9}else{col=0x8c8a80;r.material.opacity=.45}}
   r.position.copy(h);r.position.y+=onGravel(h)?.04:.02;r.material.color.setHex(col);
   const a=ln.geometry.attributes.position;a.setXYZ(0,_ro.x,_ro.y,_ro.z);a.setXYZ(1,h.x,h.y+.02,h.z);a.needsUpdate=true;ln.material.color.setHex(col)})}
@@ -254,7 +254,7 @@ function updateAmbience(dt){if(!AC||RENDER)return;const n=AC.currentTime;
   // gusts come every so often: the wind swells, the leaves hiss, and the wind bell answers
   if((gustT-=dt)<=0){gustT=rand(9,22);gust=1;furinWind=Math.min(furinWind,rand(.4,1.4))}gust=Math.max(0,gust-dt*.22);
   if(windGain){windGain.gain.setTargetAtTime(.3+.22*gust,n,.8);windGain.leaves.gain.setTargetAtTime(.035*gust*gust,n,.6)}
-  if(rakeV){const on=rake.on&&rake.speed>.03;rakeV.g.gain.setTargetAtTime(on?Math.min(.3,.07+rake.speed*.28):0,n,on?.03:.08);rakeV.s.playbackRate.setTargetAtTime(.75+Math.min(1,rake.speed)*.5,n,.05);setPos(rakeV.pan,rake.head);
+  if(rakeV){const on=rake.on&&rake.speed>.03;const fl=rake.tool==='flat';rakeV.g.gain.setTargetAtTime(on?Math.min(.3,.07+rake.speed*.28)*(fl?.8:1):0,n,on?.03:.08);rakeV.s.playbackRate.setTargetAtTime((.75+Math.min(1,rake.speed)*.5)*(fl?.68:1),n,.05);setPos(rakeV.pan,rake.head);
     if(on&&Math.random()<dt*rake.speed*18)tick(rake.head,rand(2500,5000),.06,.02,0,4)}
   const simmering=kettleState==='boiled'||(kettleState==='heating'&&kettleT>4);
   if(simmerV){simmerV.g.gain.setTargetAtTime(simmering?.2:0,n,.8);setPos(simmerV.pan,KETTLE);if(simmering&&Math.random()<dt*5)bubble(simmerV.pan,n+rand(0,.05),rand(300,700),.035)}
@@ -275,7 +275,7 @@ function updateListener(){if(!AC)return;const L=AC.listener;const cam=renderer.x
 
 /* ---------- footsteps and walking on a screen ---------- */
 const keys=new Set(),WALK_KEYS=['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'];
-addEventListener('keydown',e=>{if(WALK_KEYS.includes(e.code)){keys.add(e.code);e.preventDefault();startAudio()}});
+addEventListener('keydown',e=>{if(e.code==='KeyR'&&!e.repeat&&!playerInside){swapRake(null);return}if(WALK_KEYS.includes(e.code)){keys.add(e.code);e.preventDefault();startAudio()}});
 addEventListener('keyup',e=>keys.delete(e.code));addEventListener('blur',()=>keys.clear());
 const pFwd=new THREE.Vector3(),pRight=new THREE.Vector3(),pMove=new THREE.Vector3(),feet=new THREE.Vector3(),lastFeet=new THREE.Vector3();
 let hasLast=false,stepAcc=0,moveSpeed=0;
@@ -357,10 +357,12 @@ function putDownHeld(){
   if(foodHeld){returnFood();return true}
   if(kettleHeld==='vr'&&kettleState==='carried'){hangKettle();kettleState='boiled';kettleT=30;return true}
   return false}
+const btnB=new Map();
 function readSticks(frame,dt){let mx=0,my=0;
   for(const src of frame.session.inputSources){const gp=src.gamepad;if(!gp||src.hand)continue;
     const four=gp.axes.length>=4,x=four?gp.axes[2]:(gp.axes[0]||0),y=four?gp.axes[3]:(gp.axes[1]||0);
     {const a=gp.buttons[4],down=!!(a&&a.pressed),was=btnDown.get(src)||false;btnDown.set(src,down);if(down&&!was&&putDownHeld())buzzSrc(src,.35,40)}
+    if(src.handedness==='right'){const b=gp.buttons[5],down=!!(b&&b.pressed),was=btnB.get(src)||false;btnB.set(src,down);if(down&&!was&&!playerInside&&tutAllows('rake'))swapRake(src)}
     if(seated&&Math.hypot(x,y)>.6){if(seatOK>.6){sitAt(STAND,SEAT_LOOK);stickArmed.set(src,false)}continue}
     if(src.handedness==='left'){mx=x;my=y;continue}
     const armed=stickArmed.get(src)!==false;
@@ -445,6 +447,11 @@ const vignette=new THREE.Mesh(new THREE.RingGeometry(.2,1.4,48,1),new THREE.Shad
   fragmentShader:`uniform float uA;varying float vR;void main(){gl_FragColor=vec4(.05,.045,.04,smoothstep(.2,.44,vR)*uA);}`}));
 vignette.position.z=-.3;vignette.renderOrder=30;vignette.frustumCulled=false;vignette.visible=false;camera.add(vignette);scene.add(camera);
 let vigA=0,inWall=false,stuckT=0;
+let rakeNoteShown=false;const _rn=new THREE.Vector3();
+function onRakeSwap(){const f=rake.tool==='flat';showHint(f?'The smoothing rake.':'The comb rake.',f?'Draw it across the gravel to smooth it blank, ready to rake again.':'Draw it across the gravel to rake new lines.',6,null,rake.swaps<3?(rSrc&&rSrc.gamepad?'Touch the other rake, or press B, to swap.':'Touch the other rake to swap.'):'');rakeNoteShown=true}
+function rakeNote(){if(rakeNoteShown||hint||!renderer.xr.isPresenting||playerInside||raked<RAKE_GOAL||tutorialOn())return;
+  renderer.xr.getCamera().getWorldPosition(_rn);if(Math.hypot(_rn.x-RAKE_HOME.x,_rn.z-RAKE_HOME.z)>2.2)return;rakeNoteShown=true;
+  showHint('A second rake rests here.','The flat one smooths the gravel blank, so you can rake it again.',10,o=>o.copy(RAKE_SWAP_P()),rSrc&&rSrc.gamepad?'Touch it, or press B, to swap.':'Touch it to swap.')}
 function blink(){vigA=1}
 const START=V3(0,0,0);
 function unstick(dt){if(!renderer.xr.isPresenting||!baseRef)return;const c=renderer.xr.getCamera();c.getWorldPosition(_fg);

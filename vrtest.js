@@ -133,6 +133,15 @@ window.__vrtest={lines,get result(){return {pass,fail,done:document.title.starts
   check('enough of the gravel gets raked', D.raked>=.3, Math.round(D.raked*100)+'%');
   check('raking sweeps the fallen leaves off the gravel', await until(()=>D.litterCleared>=60,T(3000)), D.litterCleared+' of '+D.litterTotal);
   check('the moss greens out from the raked gravel', await until(()=>D.lifeHere(-3.4,-2.6)>.35,T(15000)), 'life at the edge '+f2(D.lifeHere(-3.4,-2.6)));
+  // the second rake: touch it to swap, smooth a raked row blank, press B to swap back
+  {const sp=D.swapPos;await goTo(V(sp.x+.55,0,sp.z+.45),.45);await face(sp);await touch(sp);
+   check('touching the resting rake swaps to the smoothing rake', await until(()=>D.rakeTool==='flat',T(1500)), D.rakeTool);
+   check('…and says what it does', D.lastHint&&/smoothing/.test(D.lastHint[0]), D.lastHint&&D.lastHint[0]);
+   const z=-3.65,g0=D.groove(z,D.GRAVEL.x0+.6,D.GRAVEL.x1-.6);await sweep(z);const g1=D.groove(z,D.GRAVEL.x0+.6,D.GRAVEL.x1-.6);
+   check('the smoothing rake erases the grooves', g0>.5&&g1<.2, Math.round(g0*100)+'% → '+Math.round(g1*100)+'% of the row grooved');
+   R.updateButtonValue('b-button',1);await wait(T(250));R.updateButtonValue('b-button',0);await wait(T(250));
+   check('B swaps back to the comb rake', D.rakeTool==='comb', D.rakeTool);
+   await sweep(z);check('the comb rakes the smoothed row again', D.groove(z,D.GRAVEL.x0+.6,D.GRAVEL.x1-.6)>.5)}
   // ---------- 3. the pond: blocked water, the bridge, the spring, the shishi-odoshi, the koi ----------
   // from the far side of the gravel, walk round its east edge and the pond's west bank (a straight line would cross the water)
   for(const w of [V(0,0,-8.4),V(.4,0,-5.4),V(1.0,0,-2.2),V(3.2,0,-.9)])await goTo(w);

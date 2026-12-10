@@ -96,6 +96,7 @@ if(new URLSearchParams(location.search).has('vrtest'))window.__dbg={THREE,render
   get rung(){return rung},set rung(v){rung=v;applyQuality()},set perfHold(v){perfHold=v},get gardenVisible(){return garden.visible},
   // the revival
   // round 10: the rake's hover and progress circle, glints, the reticle's colour, the floor's hysteresis, groove continuity
+  get rakeTool(){return rake.tool},swapRake:()=>swapRake(null),get swapPos(){return RAKE_SWAP_P().clone()},
   get rakeHead(){return rakeG.position},get ensoA(){return ensoA},get glints(){return GLINTS.filter(g=>g.s.visible).length},retCol:()=>reticles.map(r=>r.visible?r.material.color.getHex():null),
   floorTest(x,z,fy){const s=floorY;floorY=fy;const v=floorUnder(x,z);floorY=s;return v},
   groove(z,x0,x1){const img=gbx.getImageData(0,0,GW,GH).data,win=Math.ceil(.16*PXM);let ok=0,n=0;
@@ -123,7 +124,7 @@ renderer.setAnimationLoop((time,frame)=>{
   const dt=Math.min(clock.getDelta(),SLOW?.4:.05),t=time*.001;uTime.value=t;
   if(!renderer.xr.isPresenting)controls.update();
   collectPoints(frame);if(frame){readSticks(frame,dt);followGround(dt);unstick(dt);updatePresses(dt)}
-  updateRakeIdle(dt);updateEnso(dt);flushGravel();
+  updateRakeIdle(dt);updateEnso(dt);rakeNote();flushGravel();
   const pct=Math.round(raked*100);if(pct!==lastPct){lastPct=pct;rakedEl.textContent=pct+'%'}
   updateTime(dt);updateLanterns(dt,t);updateBell(dt,t);updateSpring(dt,t);updateRevival(dt);updateGlints(dt,t);updateKoi(dt,t);updateFood(dt,t);updateRipples(dt);
   updateTea(dt,t);updateBasin(dt);updatePuffs(dt);updateLeaves(dt,t);updateFireflies(t);
